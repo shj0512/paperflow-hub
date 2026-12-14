@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./styles.css?v=20261214-workspace" />
+    <link rel="stylesheet" href="./styles.css?v=20261214-workspace-2" />
   </head>
   <body>
     <a class="skip-link" href="#projects">跳到在研项目</a>
@@ -22,10 +22,10 @@
       <button type="button" class="nav-toggle" id="navToggle" aria-controls="mainNav" aria-expanded="false" aria-label="主要导航"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
       <nav class="top-nav" id="mainNav" aria-label="主要导航"><a href="#portfolioOverview">Pipeline</a><a href="#dailyTodoBoard">To-do</a><a href="#projects">Projects</a><a href="#publications">Publications</a><a href="#other-projects">Other Projects</a></nav>
       <div class="header-actions">
-        <button class="button" id="openAllPapersButton" type="button" aria-label="All Papers · 搜索全部论文" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" title="全部论文 (Ctrl / ⌘ K)"><svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>All Papers</span></button>
-        <button class="button header-manage-only" id="headerAddPaperButton" type="button">＋ Add Paper</button>
-        <button class="button header-manage-only" id="openToolsButton" type="button">Data</button>
-        <button class="button header-manage-only" id="headerPublishButton" type="button"><span id="draftBanner" hidden>草稿 · </span>Publish</button>
+        <button class="button" id="openAllPapersButton" aria-controls="allPapersDialog" type="button" aria-label="All Papers · 搜索全部论文" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" title="全部论文 (Ctrl / ⌘ K)"><svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>All Papers</span></button>
+        <button class="button header-manage-only" id="headerAddPaperButton" aria-controls="paperDialog" aria-haspopup="dialog" type="button">＋ Add Paper</button>
+        <button class="button header-manage-only" id="openToolsButton" aria-controls="toolsDialog" aria-haspopup="dialog" type="button">Data</button>
+        <button class="button header-manage-only" id="headerPublishButton" aria-controls="publishDialog" aria-haspopup="dialog" type="button"><span id="draftBanner" hidden>草稿 · </span>Publish</button>
         <button class="button button-primary" id="toggleManageButton" type="button" aria-pressed="false">Manage</button>
       </div>
     </header>
@@ -94,7 +94,7 @@
       <section class="section shell" id="projects" tabindex="-1">
         <div class="section-heading project-heading">
           <div><span class="section-kicker">ACTIVE RESEARCH</span><h2>在研论文项目</h2></div>
-          <button class="button button-primary project-add-button" id="addPaperButton" type="button">＋ Add Paper</button>
+          <button class="button button-primary project-add-button" id="addPaperButton" aria-controls="paperDialog" aria-haspopup="dialog" type="button">＋ Add Paper</button>
         </div>
         <div class="project-toolbar">
           <label class="search-box"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="searchInput" type="search" placeholder="搜索标题、作者或期刊" aria-label="搜索论文项目" /></label>
@@ -135,7 +135,7 @@
     <dialog class="all-papers-dialog" id="allPapersDialog" aria-labelledby="allPapersTitle">
       <div class="dialog-shell">
         <div class="dialog-header"><div><span class="section-kicker">ALL PAPERS</span><h2 id="allPapersTitle">全部论文</h2></div><button class="close-button" id="closeAllPapersButton" type="button" aria-label="关闭">×</button></div>
-        <div class="all-papers-intro"><input type="search" id="allPapersSearch" aria-label="搜索全部论文" placeholder="标题、简称、作者或期刊" autofocus autocomplete="off" /><strong id="allPapersModeHint" role="status"></strong></div>
+        <div class="all-papers-intro"><input type="search" id="allPapersSearch" aria-controls="allPapersList" aria-label="搜索全部论文" placeholder="标题、简称、作者或期刊" autofocus autocomplete="off" /><strong id="allPapersModeHint" role="status"></strong></div>
         <div class="all-papers-list" id="allPapersList"></div>
       </div>
     </dialog>
@@ -161,11 +161,11 @@
       <div class="dialog-shell">
         <div class="dialog-header"><div><span class="section-kicker">DATA</span><h2 id="toolsTitle">数据与发布工具</h2></div><button class="close-button" id="closeToolsButton" type="button" aria-label="关闭">×</button></div>
         <div class="tools-grid">
-          <button class="tool-card" id="editCodesButton" type="button"><span>☷</span><strong>批量显示设置</strong><small>简称与 Needs Attention</small></button>
-          <button class="tool-card" id="exportButton" type="button"><span>↓</span><strong>导出 JSON</strong></button>
-          <label class="tool-card" aria-label="导入 JSON"><span>↑</span><strong>导入 JSON</strong><input id="importInput" type="file" aria-label="导入 JSON" accept="application/json,.json" class="visually-hidden" /></label>
-          <button class="tool-card" id="publishButton" type="button"><span>↗</span><strong>发布到 GitHub</strong></button>
-          <button class="tool-card danger" id="resetButton" type="button"><span>↺</span><strong>恢复已发布版本</strong></button>
+          <button class="tool-card" id="editCodesButton" aria-controls="codesDialog" aria-haspopup="dialog" type="button"><span aria-hidden="true">☷</span><strong>批量显示设置</strong><small>简称与 Needs Attention</small></button>
+          <button class="tool-card" id="exportButton" type="button"><span aria-hidden="true">↓</span><strong>导出 JSON</strong></button>
+          <label class="tool-card" aria-label="导入 JSON"><span aria-hidden="true">↑</span><strong>导入 JSON</strong><input id="importInput" type="file" aria-label="导入 JSON" accept="application/json,.json" class="visually-hidden" /></label>
+          <button class="tool-card" id="publishButton" aria-controls="publishDialog" aria-haspopup="dialog" type="button"><span aria-hidden="true">↗</span><strong>发布到 GitHub</strong></button>
+          <button class="tool-card danger" id="resetButton" type="button"><span aria-hidden="true">↺</span><strong>恢复已发布版本</strong></button>
         </div>
         <div class="security-note"><strong>修改权限</strong><p>草稿保存在本机。发布需要仓库写入权限。</p></div>
       </div>
@@ -180,6 +180,6 @@
     </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script type="module" src="./app.js?v=20261214-workspace"></script>
+    <script type="module" src="./app.js?v=20261214-workspace-2"></script>
   </body>
 </html>
