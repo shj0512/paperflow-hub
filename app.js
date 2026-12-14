@@ -1,8 +1,8 @@
-import { publishedPortfolio } from "./scripts/published-portfolio.mjs";
-import { selectProjects, moveProject } from "./scripts/project-order.mjs?v=20261214";
+import { publishedPortfolio } from "./scripts/published-portfolio.mjs?v=20261214-writing";
+import { selectProjects, moveProject } from "./scripts/project-order.mjs?v=20261214-writing";
 import { recommendNextAction, resolveActionRecommendation } from "./scripts/action-rules.mjs?v=20261110-submitted";
 import { mergePublishedFields } from "./scripts/draft-migration.mjs";
-import { buildStatusTransition, syncSubmissionThreads } from "./scripts/status-engine.mjs?v=20261214";
+import { buildStatusTransition, syncSubmissionThreads, resumeWriting } from "./scripts/status-engine.mjs?v=20261214-writing";
 import { initTodoBoard } from "./scripts/todo-board.mjs?v=20261214";
 
 const DATA_URL = "./data/papers.json";
@@ -286,7 +286,7 @@ function normalizePaper(paper) {
     statusEndedAt: item.statusEndedAt || item.decisionAt || ""
   }));
   const defaultPriority = focusStage === "publication" ? "low" : "medium";
-  return {
+  return resumeWriting({
     ...paper,
     focusStage,
     statusCode,
@@ -311,7 +311,7 @@ function normalizePaper(paper) {
     notes: paper.notes || "",
     writing,
     submissions
-  };
+  });
 }
 
 function normalizePortfolio(value) {
@@ -382,11 +382,19 @@ async function loadData() {
       if (!isValidData(parsed) || Number(parsed.meta.version || 0) < 6) throw new Error();
       const upgrade = Number(parsed.meta.version) < Number(publishedData.meta.version);
       const loaded = normalizePortfolio(upgrade ? mergePublishedFields(parsed, publishedData, publishedSnapshot) : parsed);
-      if (upgrade) {
-        if (!localStorage.getItem(MIGRATION_BACKUP_KEY)) localStorage.setItem(MIGRATION_BACKUP_KEY, raw);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
+      const rewrite = upgrade || parsed.papers.some(paper => paper.focusStage === "submission" && paper.statusCode === "rejected");
+      savedDraft = raw;
+      if (rewrite) {
+        const backup = upgrade ? MIGRATION_BACKUP_KEY : "paperflow-draft-before-writing-rollback";
+        try {
+          if (!localStorage.getItem(backup)) localStorage.setItem(backup, raw);
+          const migrated = JSON.stringify(loaded);
+          localStorage.setItem(STORAGE_KEY, migrated);
+          savedDraft = migrated;
+        } catch {
+          showToast("草稿迁移未写入本机");
+        }
       }
-      savedDraft = upgrade ? JSON.stringify(loaded) : raw;
       data = loaded;
       setDraftState(true);
     }
@@ -521,21 +529,19 @@ function renderHero() {
 function pipelineBucket(paper) {
   if (paper.focusStage === "writing") return "writing";
   if (paper.focusStage === "publication" || paper.statusCode === "accepted") return "published";
-  if (paper.statusCode === "rejected") return "rejected";
   if (revisionStatuses.has(paper.statusCode)) return "revision";
   return "submitted";
 }
 
 function getPipelineBuckets() {
-  const buckets = { writing: [], submitted: [], revision: [], published: [], rejected: [] };
+  const buckets = { writing: [], submitted: [], revision: [], published: [] };
   data.papers.forEach((paper) => buckets[pipelineBucket(paper)].push(paper));
   return buckets;
 }
 
 const pipelineCategories = [
   ["writing", "撰写中", "Writing"], ["submitted", "投稿 / 审稿中", "Submitted"],
-  ["revision", "返修中", "Revision"], ["published", "已录用 / 已发表", "Publication"],
-  ["rejected", "拒稿", "Rejected"]
+  ["revision", "返修中", "Revision"], ["published", "已录用 / 已发表", "Publication"]
 ];
 
 function renderOverview() {
@@ -636,7 +642,6 @@ function getFilteredPapers() {
 }
 
 function statusTone(paper) {
-  if (paper.statusCode === "rejected") return "rejected";
   if (paper.focusStage === "publication" || paper.statusCode === "accepted") return "published";
   if (paper.focusStage === "submission" && paper.statusCode === "submitted") return "review";
   if (isRevisionPaper(paper)) return "revision";
@@ -660,7 +665,7 @@ function deadlineText(paper) {
 function renderPaperList() {
   const papers = getFilteredPapers();
   const activeCount = data.papers.filter((paper) => !isPublicationPaper(paper)).length;
-  document.querySelector("#projectListHint").textContent = `${papers.length} / ${activeCount} projects`;
+  document.querySelector("#projectListHint").textContent = papers.length === activeCount ? `${activeCount} 项` : `${papers.length} / ${activeCount} 项`;
   if (!papers.length) {
     els.paperList.innerHTML = `<div class="empty-state">没有匹配项目 <button type="button" class="button" data-clear-filters>清除筛选</button></div>`;
     return;
@@ -675,29 +680,26 @@ function renderPaperCard(paper) {
   return `
     <article class="paper-card ${sortable ? "is-sortable" : ""}" data-paper-id="${escapeHTML(paper.id)}" data-sort-paper-id="${escapeHTML(paper.id)}" draggable="${sortable}">
       <div class="paper-info">
-        <div class="paper-topline">${sortable ? `<span class="drag-handle" draggable="true" title="拖动排序" aria-hidden="true">⠿</span>` : ""}<span class="paper-code">${escapeHTML(paper.shortCode)}</span><span class="status-badge ${statusTone(paper)}">${escapeHTML(statusLabel(paper.focusStage, paper.statusCode))}</span></div>
+        <div class="paper-topline">${sortable ? `<span class="drag-handle" draggable="true" title="拖动排序" aria-hidden="true">⠿</span>` : ""}<span class="paper-code">${escapeHTML(paper.shortCode)}</span><span class="status-badge ${statusTone(paper)}">${escapeHTML(statusLabel(paper.focusStage, paper.statusCode))}</span>${paper.currentVenue ? `<span class="paper-venue">${escapeHTML(paper.currentVenue)}</span>` : ""}</div>
         <h3><button class="paper-title-button" type="button" data-open-paper-id="${escapeHTML(paper.id)}">${escapeHTML(paper.title)}</button></h3>
-        ${paper.currentVenue ? `<p class="paper-venue">${escapeHTML(paper.currentVenue)}</p>` : ""}
         ${paper.milestones?.length ? `<p class="paper-milestone-quick">◷ ${escapeHTML(paper.milestones.length)} 个研究节点 · ${escapeHTML(paper.milestones.at(-1).label)}</p>` : ""}
       </div>
       <div class="paper-action">
-        <span class="card-label">NEXT ACTION</span>
+        <span class="card-label">下一步</span>
         <strong>${escapeHTML(cardActionText(paper))}</strong>
         ${paper.nextDue ? `<p class="deadline ${due.tone}">${escapeHTML(deadlineText(paper))}</p>` : ""}
       </div>
       <div class="paper-progress">
-        <span class="card-label">REFERENCE PROGRESS</span>
+        <span class="visually-hidden">参考进度</span>
         <strong>${progress}%</strong>
         <div class="progress-track"><span class="progress-fill" style="width:${progress}%"></span></div>
-        <small>Started ${formatEnglishMonth(paper.startedAt)}</small>
       </div>
       <div class="paper-controls">
-        ${isManageMode ? `<label class="card-priority-label"><span>Priority</span><select data-priority-id="${escapeHTML(paper.id)}" aria-label="${escapeHTML(paper.shortCode)} Priority">${optionsHtml(priorityNames, paper.priority)}</select></label>` : `<span class="priority-label priority-${paper.priority}"><i></i>${priorityNames[paper.priority]}</span>`}
-        <small>Updated ${formatEnglishDate(paper.updatedAt)}</small>
-        <div class="card-buttons">
+        ${isManageMode ? `<label class="card-priority-label"><span class="visually-hidden">优先级</span><select data-priority-id="${escapeHTML(paper.id)}" aria-label="${escapeHTML(paper.shortCode)} Priority">${optionsHtml(priorityNames, paper.priority)}</select></label>` : `<span class="priority-label priority-${paper.priority}"><i></i>${priorityNames[paper.priority]}</span>`}
+      </div>
+      <div class="card-buttons">
           <button class="button ${isManageMode ? "button-primary" : ""}" type="button" data-edit="${escapeHTML(paper.id)}" aria-label="编辑 ${escapeHTML(paper.shortCode)}">编辑</button>
           ${sortable ? `<div class="order-buttons"><button class="button" type="button" data-move-id="${escapeHTML(paper.id)}" data-move-direction="-1" aria-label="上移 ${escapeHTML(paper.shortCode)}">↑</button><button class="button" type="button" data-move-id="${escapeHTML(paper.id)}" data-move-direction="1" aria-label="下移 ${escapeHTML(paper.shortCode)}">↓</button></div>` : ""}
-        </div>
       </div>
     </article>
   `;
@@ -890,6 +892,11 @@ function optionsHtml(options, selected) {
   return Object.entries(options).map(([value, label]) => `<option value="${escapeHTML(value)}" ${value === selected ? "selected" : ""}>${escapeHTML(label)}</option>`).join("");
 }
 
+function timelineLabel(item) {
+  const label = item.label || statusLabel(item.stage, item.status);
+  return item.journal ? `${item.journal} · ${label}` : label;
+}
+
 function renderStatusTimeline(paper) {
   const items = [
     ...(paper.statusTimeline || []).map((item) => ({ ...item, current: false })),
@@ -898,7 +905,7 @@ function renderStatusTimeline(paper) {
   return items.map((item, index) => `
     <div class="status-timeline-item ${item.current ? "current" : ""}">
       <span class="timeline-marker">${String(index + 1).padStart(2, "0")}</span>
-      <div><small>${escapeHTML(stageNames[item.stage] || "阶段记录")}${item.current ? " · 当前" : ""}</small><strong>${escapeHTML(item.label || statusLabel(item.stage, item.status))}</strong><p>${statusPeriodText(item.startedAt, item.endedAt)}</p></div>
+      <div><small>${escapeHTML(stageNames[item.stage] || "阶段记录")}${item.current ? " · 当前" : ""}</small><strong>${escapeHTML(timelineLabel(item))}</strong><p>${item.status === "rejected" && item.startedAt === item.endedAt ? formatDate(item.startedAt) : statusPeriodText(item.startedAt, item.endedAt)}</p></div>
     </div>
   `).join("");
 }
@@ -918,11 +925,11 @@ function renderResearchMilestones(paper) {
 
 function statusWasUsed(paper, stage, status, index) {
   if (paper.focusStage === stage && paper.statusCode === status) return "current";
-  if ((paper.statusTimeline || []).some((item) => item.stage === stage && item.status === status)) return "complete";
   if (stage === "writing" && paper.focusStage === "writing") {
     const currentIndex = stageStatuses.writing.findIndex(([value]) => value === paper.statusCode);
-    if (currentIndex > index) return "complete";
+    return currentIndex > index ? "complete" : "pending";
   }
+  if ((paper.statusTimeline || []).some((item) => item.stage === stage && item.status === status)) return "complete";
   if (stage === "writing" && paper.focusStage !== "writing") return "complete";
   return "pending";
 }
@@ -957,6 +964,7 @@ function renderPaperDetails(paper) {
       <div class="detail-row"><span>Current Venue</span><strong>${escapeHTML(paper.currentVenue || "待补充")}</strong></div>
       <div class="detail-row"><span>作者</span><strong>${escapeHTML(paper.authors || "待补充")}</strong></div>
       <div class="detail-row"><span>起始日</span><strong>${formatDate(paper.startedAt)}${paper.startDateEstimated ? "（待确认）" : ""}</strong></div>
+      <div class="detail-row"><span>更新日</span><strong>${formatDate(String(paper.updatedAt || "").slice(0, 10))}</strong></div>
       <div class="detail-row"><span>项目历时</span><strong>${durationText(paper.startedAt)}</strong></div>
     </div></section>
     ${renderResearchMilestones(paper)}
@@ -971,7 +979,7 @@ function renderPaperDetails(paper) {
 
 function renderTimelineEditRow(item = {}, index = -1) {
   return `<div class="editable-item status-history-item" data-status-history-row data-history-index="${index}" data-history-id="${escapeHTML(item.id || "")}" data-history-stage="${escapeHTML(item.stage || "writing")}" data-history-status="${escapeHTML(item.status || defaultStatusForStage(item.stage || "writing"))}">
-    <div class="history-status-name"><small>${escapeHTML(stageNames[item.stage] || "阶段记录")}</small><strong>${escapeHTML(item.label || statusLabel(item.stage, item.status))}</strong></div>
+    <div class="history-status-name"><small>${escapeHTML(stageNames[item.stage] || "阶段记录")}</small><strong>${escapeHTML(timelineLabel(item))}</strong></div>
     <label><span>开始日</span><input data-field="startedAt" type="date" value="${escapeHTML(item.startedAt || "")}" /></label>
     <label><span>结束日</span><input data-field="endedAt" type="date" value="${escapeHTML(item.endedAt || "")}" /></label>
     <button class="remove-item" type="button" aria-label="删除状态记录">×</button>
@@ -1091,6 +1099,9 @@ function initializeActionRecommendation(paper) {
   actionAutoValue = paper.nextActionAuto || "";
   lastRecommendationValue = "";
   updateFullStatusUI();
+  // A saved recommendation to revise after rejection is more specific than
+  // the generic manuscript suggestion. Keep it until another status is chosen.
+  if (paper.statusCode === "manuscript_writing" && paper.statusTimeline.at(-1)?.status === "rejected" && paper.nextAction) return;
   updateActionRecommendation();
 }
 
@@ -1241,7 +1252,7 @@ function updateFullStatusUI(resetDate = false) {
   const changed = stage !== editor.dataset.originalStage || status !== editor.dataset.originalStatus;
   const dateInput = editor.querySelector("[name='statusEffectiveAt']");
   if (resetDate && !dateInput.dataset.edited) dateInput.value = changed ? todayISO() : editor.dataset.originalStartedAt;
-  editor.querySelector("#statusDateLabel").textContent = changed ? "生效日期" : "状态开始日";
+  editor.querySelector("#statusDateLabel").textContent = status === "rejected" ? "拒稿日期" : changed ? "生效日期" : "状态开始日";
   els.dialogBody.querySelectorAll("[data-quick-status]").forEach(button => {
     button.setAttribute("aria-pressed", String(button.dataset.quickStatus === status));
   });
@@ -1329,7 +1340,8 @@ function saveFullPaper(event) {
   paper.pinned = form.get("pinned") === "on";
   paper.showInAttention = form.get("showInAttention") === "on";
   paper.submissions = submissions;
-  if (nextStage !== "writing" && (changed || isCreatingPaper)) paper.writing.forEach(step => step.status = "done");
+  if (nextStatus === "rejected") Object.assign(paper, resumeWriting(paper, { edited: threadEdits }));
+  else if (nextStage !== "writing" && (changed || isCreatingPaper)) paper.writing.forEach(step => step.status = "done");
   paper.lastActionAt = todayISO();
   paper.updatedAt = new Date().toISOString();
   if (isCreatingPaper) data.papers.push(paper);
@@ -1337,7 +1349,7 @@ function saveFullPaper(event) {
   editorDirty = false;
   renderAll();
   els.paperDialog.close();
-  showToast(isCreatingPaper ? "新论文项目已创建" : changed ? "项目已保存，上一状态已归档" : "项目更新已保存到本机草稿");
+  showToast(nextStatus === "rejected" ? "已记入历史，退回撰写中" : isCreatingPaper ? "新论文项目已创建" : changed ? "项目已保存，上一状态已归档" : "项目更新已保存到本机草稿");
   isCreatingPaper = false;
   newPaperDraft = null;
 }

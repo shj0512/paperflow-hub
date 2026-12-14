@@ -69,14 +69,16 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(()=>localStorage.getItem('paperflow-draft-v1')),null);
   // A read-only session can find a manuscript and enter edit mode directly.
-  const rejected = real.papers.filter(p=>p.statusCode==='rejected');
+  const writing = real.papers.filter(p=>p.focusStage==='writing');
   const submitted = real.papers.filter(p=>p.focusStage==='submission'&&['submitted','under_review','decision_pending'].includes(p.statusCode));
-  assert.equal(Number(await page.locator('.metric-rejected strong').innerText()), rejected.length);
+  assert.equal(await page.locator('[data-pipeline-bucket="rejected"]').count(),0);
+  assert.equal(await page.locator('#metrics .metric').count(),4);
+  assert.equal(Number(await page.locator('.metric-writing strong').innerText()), writing.length);
   assert.equal(Number(await page.locator('.metric-submitted strong').innerText()), submitted.length);
-  await page.locator('.metric-rejected').click();
-  assert.equal(await page.locator('[data-pipeline-paper-id]').count(),rejected.length);
+  await page.locator('.metric-writing').click();
+  assert.equal(await page.locator('[data-pipeline-paper-id]').count(),writing.length);
   await page.locator('[data-close-pipeline-selection]').click();
-  assert.equal(await page.evaluate(()=>document.activeElement.dataset.pipelineBucket),'rejected');
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.pipelineBucket),'writing');
   await page.keyboard.press('Control+k');
   const sample = activePapers.find(p=>p.currentVenue && p.focusStage==='submission');
   await page.locator('#allPapersSearch').fill(sample.currentVenue);
@@ -275,6 +277,32 @@ try {
   assert.equal(await field('statusCode').inputValue(),'forthcoming');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#todoProjectSelect option[value="test-0"]').count(),0);
+  // A decision closes the journal record and returns work to drafting.
+  await open('test-2');
+  await field('currentVenue').fill('Test Journal');
+  await page.locator('[data-quick-status="rejected"]').click();
+  await save();
+  const resumed=(await draft()).papers.find(p=>p.id==='test-2');
+  assert.equal(resumed.focusStage,'writing');
+  assert.equal(resumed.statusCode,'manuscript_writing');
+  assert.equal(resumed.currentVenue,'');
+  assert.equal(resumed.statusTimeline.at(-1).status,'rejected');
+  assert.equal(resumed.statusTimeline.at(-1).journal,'Test Journal');
+  assert.equal(resumed.submissions.at(-1).statusEndedAt,'2026-10-08');
+  await page.locator('#stageFilter').selectOption('writing');
+  assert.ok((await displayed()).includes('test-2'));
+  await open('test-2');
+  assert.equal(await field('nextAction').inputValue(),resumed.nextAction);
+  await save();
+  assert.equal((await draft()).papers.find(p=>p.id==='test-2').statusTimeline.length,resumed.statusTimeline.length);
+  await open('test-2');
+  await page.locator('[data-quick-status="submitted"]').click();
+  await field('currentVenue').fill('Another Journal');
+  await save();
+  const resubmitted=(await draft()).papers.find(p=>p.id==='test-2');
+  assert.equal(resubmitted.submissions.at(-2).status,'rejected');
+  assert.equal(resubmitted.submissions.at(-1).journal,'Another Journal');
+  assert.ok(!(await displayed()).includes('test-2'));
   assert.deepEqual(errors,[],'No unhandled page errors');
   const realContext = await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'Asia/Shanghai'});
   await realContext.route(/fonts\.(googleapis|gstatic)\.com/,route=>route.abort());
@@ -282,9 +310,26 @@ try {
   realPage.on('pageerror',e=>errors.push(e.message));
   await realPage.goto(url); await realPage.waitForSelector('.paper-card');
   await realPage.screenshot({path:resolve(output,'real-overview.png')});
-  for (const width of [320,360,390,600,768,1024,1231,1440]) {
+  for (const width of [320,360,390,600,690,691,768,900,901,1024,1081,1231,1440]) {
     await realPage.setViewportSize({width,height:900});
     assert.ok(await realPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Real page overflow '+width);
+    const layout = await realPage.evaluate(() => {
+      const projects = document.querySelector('#projects');
+      const rows = [...projects.querySelectorAll('.paper-card')];
+      const top = projects.getBoundingClientRect().top;
+      return {
+        width: innerWidth, top: Math.round(top), height: projects.offsetHeight,
+        rows: rows.map(row=>row.offsetHeight),
+        fit: rows.filter(row=>row.getBoundingClientRect().bottom - top <= innerHeight - 70).length,
+        clipped: rows.filter(row=>row.scrollWidth > row.clientWidth + 1).length
+      };
+    });
+    console.log('Project layout ' + JSON.stringify(layout));
+    assert.equal(layout.clipped, 0, 'Clipped project content at '+width);
+    if (width === 390 || width === 1024) {
+      await realPage.locator('#projects').scrollIntoViewIfNeeded();
+      await realPage.screenshot({path:resolve(output,'projects-' + width + '.png')});
+    }
     await realPage.locator('#openAllPapersButton').click();
     assert.ok(await realPage.locator('.all-papers-list').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Search overflow '+width);
     await realPage.keyboard.press('Escape');

@@ -57,7 +57,7 @@ if (!js.includes("buildStatusTransition")) throw new Error("Automatic status tim
 for (const field of ["nextAction", "nextDue", "currentVenue", "priority", "pinned", "showInAttention"]) {
   if (!js.includes(field)) throw new Error(`Missing supported paper field: ${field}`);
 }
-for (const label of ["NEXT ACTION", "REFERENCE PROGRESS", "NEEDS ATTENTION", "PORTFOLIO OVERVIEW", "ALL PAPERS"]) {
+for (const label of ["NEXT ACTION", "REFERENCE PROGRESS", "NEEDS ATTENTION", "研究组合概览", "ALL PAPERS"]) {
   if (!html.includes(label) && !js.includes(label)) throw new Error(`Missing required interface label: ${label}`);
 }
 for (const bucket of ["writing", "submitted", "revision", "published"]) {

@@ -1,6 +1,6 @@
 import { release } from "../data/workflow-updates.mjs";
 import { recommendNextAction } from "./action-rules.mjs";
-import { buildStatusTransition, syncSubmissionThreads } from "./status-engine.mjs?v=20261214";
+import { buildStatusTransition, syncSubmissionThreads, resumeWriting } from "./status-engine.mjs?v=20261214-writing";
 
 const labels = { submitted: "已投稿", rejected: "拒稿", forthcoming: "已录用（待发表）" };
 
@@ -43,7 +43,7 @@ function applyDecision(paper, { journal, status, date }) {
   };
 }
 
-export function publishedPortfolio(snapshot) {
+function applyRelease(snapshot) {
   if (Number(snapshot.meta.version) !== release.from) return snapshot;
   const updates = new Map(release.updates.map(item => [item.id, item]));
   const papers = snapshot.papers.map(paper => {
@@ -53,4 +53,9 @@ export function publishedPortfolio(snapshot) {
   return { ...snapshot, papers, meta: { ...snapshot.meta, version: release.version,
     manualUpdatedAt: release.date, lastUpdated: release.date, statusSyncPaperIds: [...updates.keys()],
     otherStatusSyncProjectIds: [] } };
+}
+
+export function publishedPortfolio(snapshot) {
+  const published = applyRelease(snapshot);
+  return { ...published, papers: published.papers.map(paper => resumeWriting(paper)) };
 }
