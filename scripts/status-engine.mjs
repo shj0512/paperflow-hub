@@ -84,3 +84,35 @@ export function syncSubmissionThreads(paper, threads, { stage, status, venue, da
     statusEndedAt: next === "rejected" ? date : "" });
   return result;
 }
+
+// Rejection closes a submission on the decision date. It never occupies an
+// ongoing stage, and the former venue should not carry over to a new submission.
+export function resumeWriting(paper, { edited = false } = {}) {
+  if (paper.focusStage !== "submission" || paper.statusCode !== "rejected") return paper;
+  const date = paper.statusStartedAt;
+  const timeline = [...(paper.statusTimeline || [])];
+  const submissions = (paper.submissions || []).map(row => ({ ...row }));
+  const journal = (paper.currentVenue || "").trim();
+  const last = timeline.at(-1);
+  if (last?.status !== "rejected" || last.endedAt !== date) {
+    timeline.push({ id: `${paper.id}-decision-${date}-${timeline.length}`,
+      stage: "submission", status: "rejected", label: "拒稿", journal,
+      startedAt: date, endedAt: date });
+  }
+  // Some older drafts stored only the current status. Complete an open
+  // journal record without overwriting any previous closed submission.
+  if (journal && !edited) {
+    const row = submissions.findLast(item => item.journal?.trim().toLowerCase() === journal.toLowerCase());
+    if (row && !row.statusEndedAt && row.status !== "accepted") {
+      row.status = "rejected";
+      row.statusEndedAt = date;
+    } else if (row?.status !== "rejected" || row.statusEndedAt !== date) {
+      submissions.push({ journal, status: "rejected", statusStartedAt: date, statusEndedAt: date });
+    }
+  }
+  return { ...paper, focusStage: "writing", statusCode: "manuscript_writing", stageLabel: "文本撰写中",
+    currentVenue: "", venueSummary: "", archived: false, submissions, statusTimeline: timeline,
+    writing: (paper.writing || []).map(step => ({ ...step,
+      status: step.key === "draft" ? "in_progress" : step.key === "format" ? "pending" : "done" }))
+  };
+}

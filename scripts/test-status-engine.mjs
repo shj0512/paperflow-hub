@@ -1,6 +1,6 @@
 import { publishedPortfolio } from "./published-portfolio.mjs";
 import assert from "node:assert/strict";
-import { buildStatusTransition } from "./status-engine.mjs";
+import { buildStatusTransition, resumeWriting } from "./status-engine.mjs";
 
 const result = buildStatusTransition({
   timeline: [],
@@ -52,19 +52,29 @@ assert.deepEqual(publishedPortfolio(portfolio),portfolio);
 if (original.meta.version === 11) {
   const {release}=await import('../data/workflow-updates.mjs');
   const {mergePublishedFields}=await import('./draft-migration.mjs');
-  assert.deepEqual(mergePublishedFields(original,portfolio,original),portfolio);
+  assert.deepEqual(publishedPortfolio(mergePublishedFields(original,portfolio,original)),portfolio);
   for (const prior of original.papers) {
     const current=portfolio.papers.find(p=>p.id===prior.id);
     const event=release.updates.find(e=>e.id===prior.id);
-    if(!event) { assert.deepEqual(current,prior); continue; }
-    assert.equal(current.statusCode,event.status);
+    if(!event) { assert.deepEqual(current,resumeWriting(prior)); continue; }
+    if (event.status === 'rejected') {
+      assert.equal(current.focusStage,'writing');
+      assert.equal(current.statusCode,'manuscript_writing');
+      assert.equal(current.currentVenue,'');
+      assert.equal(current.statusTimeline.at(-1).status,'rejected');
+      assert.equal(current.statusTimeline.at(-1).journal,event.journal);
+      assert.equal(current.submissions.at(-1).statusEndedAt,event.date);
+    } else {
+      assert.equal(current.statusCode,event.status);
+      assert.ok(current.venueSummary.startsWith(event.journal));
+    }
     assert.equal(current.statusStartedAt,event.date);
     assert.equal(current.statusTimeline.at(-1).endedAt,event.date);
     assert.equal(current.submissions.at(-1).status,event.status==='forthcoming'?'accepted':event.status);
     assert.equal(current.nextDue,'');
-    assert.ok(current.venueSummary.startsWith(event.journal));
   }
 }
+assert.ok(portfolio.papers.every(p => p.statusCode !== 'rejected'));
 for (const p of portfolio.papers) validateStatusDates({timeline:p.statusTimeline,currentStartedAt:p.statusStartedAt,projectStartedAt:p.startedAt,today:portfolio.meta.manualUpdatedAt});
 console.log('Timeline: cross-stage, duplicate-save prevention, invalid/overlapping/future dates, new projects and real-data compatibility passed.');
 
@@ -83,4 +93,31 @@ assert.equal(rejected[0].custom,42);
 assert.deepEqual(syncSubmissionThreads(paper,threads,{...submission,status:"rejected",edited:true}),threads);
 assert.equal(syncSubmissionThreads(paper,rejected,{...submission,venue:"Other"}).length,2);
 assert.equal(threads[0].status,"submitted");
+const oldDraft = { id: "manuscript", ...paper, statusCode: "rejected", statusStartedAt: submission.date,
+  nextAction: "客制修改", priority: "high", notes: "保留批注", progress: 52, nextDue: "2026-10-08",
+  statusTimeline: [], submissions: rejected, writing: [{key:"draft",status:"done"},{key:"format",status:"done"}] };
+const recovered = resumeWriting(oldDraft);
+assert.equal(recovered.focusStage,"writing");
+assert.equal(recovered.statusCode,"manuscript_writing");
+assert.equal(recovered.currentVenue,"");
+assert.equal(recovered.statusTimeline.at(-1).journal,"Test");
+assert.equal(recovered.statusTimeline.at(-1).startedAt,submission.date);
+assert.deepEqual(recovered.writing.map(step=>step.status),["in_progress","pending"]);
+assert.deepEqual(recovered.submissions,rejected);
+for (const key of ["nextAction","priority","notes","progress","nextDue"]) assert.equal(recovered[key],oldDraft[key]);
+assert.deepEqual(resumeWriting(recovered),recovered);
+assert.deepEqual(publishedPortfolio({meta:{version:12},papers:[oldDraft]}).papers,[recovered]);
+assert.equal(oldDraft.statusTimeline.length,0);
+const missingRecord=resumeWriting({...oldDraft,submissions:threads});
+assert.equal(missingRecord.submissions[0].statusEndedAt,submission.date);
+assert.equal(missingRecord.submissions[0].status,"rejected");
+assert.deepEqual(resumeWriting({...oldDraft,submissions:threads},{edited:true}).submissions,threads);
+const resubmission = syncSubmissionThreads(recovered,recovered.submissions,submission);
+assert.deepEqual(resubmission.map(row=>row.status),["rejected","submitted"]);
+assert.equal(resubmission[0].statusEndedAt,submission.date);
+assert.equal(resubmission[1].statusEndedAt,"");
+const {selectProjects} = await import("./project-order.mjs");
+assert.equal(selectProjects([recovered],{query:"Test",stage:"writing"}).length,1);
+assert.equal(selectProjects([recovered],{stage:"submission"}).length,0);
+console.log("Rejection is a historical decision. Draft recovery, search and resubmission passed.");
 await import("./test-draft-migration.mjs");

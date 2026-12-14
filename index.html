@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./styles.css?v=20261214-workspace-2" />
+    <link rel="stylesheet" href="./styles.css?v=20261214-compact" />
   </head>
   <body>
     <a class="skip-link" href="#projects">跳到在研项目</a>
@@ -33,9 +33,8 @@
     <main>
       <section class="hero shell" id="overview">
         <div class="portfolio-identity">
-          <p class="eyebrow">RESEARCH PORTFOLIO</p>
           <h1>SUN Huijie</h1>
-          <p class="portfolio-subtitle">Research Pipeline <span aria-hidden="true">·</span> <span id="lastUpdatedLabel">Updated —</span></p>
+          <p class="portfolio-subtitle"><span id="lastUpdatedLabel">Updated —</span></p>
         </div>
         <div class="hero-dashboard">
           <aside class="focus-card" aria-labelledby="focusHeading">
@@ -43,7 +42,7 @@
             <div class="focus-card-body" id="focusContent"></div>
           </aside>
           <aside class="portfolio-summary" id="portfolioOverview" aria-labelledby="portfolioSummaryTitle">
-            <div class="summary-heading"><span class="section-kicker">PORTFOLIO OVERVIEW</span><h2 id="portfolioSummaryTitle">研究组合概览</h2></div>
+            <div class="summary-heading"><h2 id="portfolioSummaryTitle">研究组合概览</h2></div>
             <div class="metrics" id="metrics"></div>
             <div class="distribution" id="pipelineDistribution"></div>
           </aside>
@@ -92,23 +91,23 @@
       </section>
 
       <section class="section shell" id="projects" tabindex="-1">
-        <div class="section-heading project-heading">
-          <div><span class="section-kicker">ACTIVE RESEARCH</span><h2>在研论文项目</h2></div>
-          <button class="button button-primary project-add-button" id="addPaperButton" aria-controls="paperDialog" aria-haspopup="dialog" type="button">＋ Add Paper</button>
+        <div class="project-header">
+          <div class="section-heading project-heading">
+            <div class="project-title"><h2>在研论文项目</h2><span class="project-list-hint" id="projectListHint" role="status"></span></div>
+            <button class="button button-primary project-add-button" id="addPaperButton" aria-controls="paperDialog" aria-haspopup="dialog" type="button">＋ Add Paper</button>
+          </div>
+          <div class="project-toolbar">
+            <label class="search-box"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="searchInput" type="search" placeholder="搜索标题、作者或期刊" aria-label="搜索论文项目" /></label>
+            <label class="toolbar-select"><span class="visually-hidden">阶段</span><select id="stageFilter"><option value="all">全部阶段</option><option value="writing">撰写中</option><option value="submission">全部投稿</option><option value="submitted">已投稿</option><option value="review">审稿中</option><option value="revision">返修中</option></select></label>
+            <label class="toolbar-select"><span class="visually-hidden">排序</span><select id="sortSelect" aria-describedby="projectListHint"><option value="custom">自定义顺序</option><option value="priority">优先级</option><option value="deadline">截止日期</option><option value="updated">最近更新</option><option value="started">开始日期</option></select></label>
+          </div>
         </div>
-        <div class="project-toolbar">
-          <label class="search-box"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="searchInput" type="search" placeholder="搜索标题、作者或期刊" aria-label="搜索论文项目" /></label>
-          <label class="toolbar-select"><span>Stage</span><select id="stageFilter"><option value="all">All</option><option value="writing">Writing</option><option value="submission">Submission · 全部投稿</option><option value="submitted">已投稿</option><option value="rejected">拒稿</option><option value="review">Under Review</option><option value="revision">Revision</option></select></label>
-          <label class="toolbar-select"><span>Sort</span><select id="sortSelect" aria-describedby="projectListHint"><option value="custom">Custom Order</option><option value="priority">Priority</option><option value="deadline">Deadline</option><option value="updated">Last Updated</option><option value="started">Start Date</option></select></label>
-        </div>
-        <p class="project-list-hint" id="projectListHint" role="status"></p>
         <div class="paper-list" id="paperList"></div>
       </section>
 
       <section class="section shell publications-section" id="publications" aria-labelledby="publicationsHeading">
         <div class="publications-banner">
           <div>
-            <span class="section-kicker">PUBLICATION ARCHIVE</span>
             <h2 id="publicationsHeading">已录用与已发表成果</h2>
           </div>
           <div class="publication-counter"><strong id="publicationCount">—</strong><span>Accepted &amp; Published</span></div>
@@ -121,7 +120,7 @@
 
       <section class="section shell other-projects-section" id="other-projects">
         <div class="section-heading other-projects-heading">
-          <div><span class="section-kicker">OTHER PROJECTS</span><h2>进行中的合作项目</h2></div>
+          <div><h2>进行中的合作项目</h2></div>
         </div>
         <div class="other-projects-grid" id="otherProjectsList" aria-live="polite"></div>
       </section>
@@ -180,6 +179,6 @@
     </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script type="module" src="./app.js?v=20261214-workspace-2"></script>
+    <script type="module" src="./app.js?v=20261214-compact"></script>
   </body>
 </html>
