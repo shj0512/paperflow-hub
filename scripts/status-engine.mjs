@@ -47,3 +47,40 @@ export function buildStatusTransition({
   validateStatusDates({ timeline: nextTimeline, currentStartedAt, projectStartedAt, today });
   return { changed, currentStartedAt, timeline: nextTimeline };
 }
+
+// A decision can be entered from the main editor without retyping it in the
+// submission history. Respect manual thread edits and closed submission cycles.
+export function syncSubmissionThreads(paper, threads, { stage, status, venue, date, edited }) {
+  const result = threads.map(item => ({ ...item }));
+  const journal = venue.trim();
+  const matches = item => item.journal.trim().toLowerCase() === journal.toLowerCase();
+  const decision = stage === "publication" && status === "forthcoming";
+  const next = decision ? "accepted" : status;
+  if (edited || !journal || (!decision && stage !== "submission")) return result;
+  const changed = stage !== paper.focusStage || status !== paper.statusCode;
+  const current = result.findLast(item => matches(item) && !item.statusEndedAt);
+  if (!changed && paper.currentVenue === venue) {
+    if (date && date !== paper.statusStartedAt) {
+      const last = result.findLast(matches);
+      if (last?.status === next) {
+        if (next === "rejected" && last.statusEndedAt === paper.statusStartedAt) last.statusEndedAt = date;
+        else if (last.statusStartedAt === paper.statusStartedAt) {
+          last.statusStartedAt = date;
+        }
+      }
+    }
+    return result;
+  }
+  if (current && current.status === next) return result;
+  if (current && current.status !== "accepted" && current.status !== "rejected") {
+    current.statusEndedAt = date;
+    if (next === "rejected") {
+      current.status = next;
+      return result;
+    }
+  }
+  const priorStart = paper.focusStage === "submission" && paper.currentVenue === venue && paper.statusStartedAt;
+  result.push({ journal, status: next, statusStartedAt: next === "rejected" && priorStart ? priorStart : date,
+    statusEndedAt: next === "rejected" ? date : "" });
+  return result;
+}

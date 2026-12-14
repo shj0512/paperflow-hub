@@ -1,3 +1,4 @@
+import { publishedPortfolio } from "./published-portfolio.mjs";
 import assert from "node:assert/strict";
 import { buildStatusTransition } from "./status-engine.mjs";
 
@@ -43,6 +44,43 @@ assert.throws(()=>buildStatusTransition({...base,nextStage:'writing',nextStatus:
 assert.equal(buildStatusTransition({...base,archivePrevious:false}).timeline.length,0,'New projects do not archive a placeholder state');
 const {readFile}=await import('node:fs/promises');
 const {validateStatusDates}=await import('./status-engine.mjs');
-const portfolio=JSON.parse(await readFile(new URL('../data/papers.json',import.meta.url),'utf8'));
+const original=JSON.parse(await readFile(new URL('../data/papers.json',import.meta.url),'utf8'));
+const snapshot=structuredClone(original);
+const portfolio=publishedPortfolio(original);
+assert.deepEqual(original,snapshot);
+assert.deepEqual(publishedPortfolio(portfolio),portfolio);
+if (original.meta.version === 11) {
+  const {release}=await import('../data/workflow-updates.mjs');
+  const {mergePublishedFields}=await import('./draft-migration.mjs');
+  assert.deepEqual(mergePublishedFields(original,portfolio,original),portfolio);
+  for (const prior of original.papers) {
+    const current=portfolio.papers.find(p=>p.id===prior.id);
+    const event=release.updates.find(e=>e.id===prior.id);
+    if(!event) { assert.deepEqual(current,prior); continue; }
+    assert.equal(current.statusCode,event.status);
+    assert.equal(current.statusStartedAt,event.date);
+    assert.equal(current.statusTimeline.at(-1).endedAt,event.date);
+    assert.equal(current.submissions.at(-1).status,event.status==='forthcoming'?'accepted':event.status);
+    assert.equal(current.nextDue,'');
+    assert.ok(current.venueSummary.startsWith(event.journal));
+  }
+}
 for (const p of portfolio.papers) validateStatusDates({timeline:p.statusTimeline,currentStartedAt:p.statusStartedAt,projectStartedAt:p.startedAt,today:portfolio.meta.manualUpdatedAt});
 console.log('Timeline: cross-stage, duplicate-save prevention, invalid/overlapping/future dates, new projects and real-data compatibility passed.');
+
+import { syncSubmissionThreads } from "./status-engine.mjs";
+const paper={focusStage:"submission",statusCode:"submitted",currentVenue:"Test",statusStartedAt:"2026-07-01"};
+const threads=[{journal:"Test",status:"submitted",statusStartedAt:paper.statusStartedAt,custom:42}];
+const submission={stage:"submission",status:"submitted",venue:"Test",date:"2026-08-06"};
+const fixed=syncSubmissionThreads(paper,threads,submission);
+assert.equal(fixed[0].statusStartedAt,submission.date);
+const accepted=syncSubmissionThreads(paper,threads,{...submission,stage:"publication",status:"forthcoming"});
+assert.equal(accepted.at(-1).status,"accepted");
+assert.equal(accepted[0].statusEndedAt,submission.date);
+const rejected=syncSubmissionThreads(paper,threads,{...submission,status:"rejected"});
+assert.equal(rejected[0].status,"rejected");
+assert.equal(rejected[0].custom,42);
+assert.deepEqual(syncSubmissionThreads(paper,threads,{...submission,status:"rejected",edited:true}),threads);
+assert.equal(syncSubmissionThreads(paper,rejected,{...submission,venue:"Other"}).length,2);
+assert.equal(threads[0].status,"submitted");
+await import("./test-draft-migration.mjs");

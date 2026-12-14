@@ -1,7 +1,8 @@
+import { publishedPortfolio } from "./published-portfolio.mjs";
 import { readFile } from "node:fs/promises";
 
 const raw = await readFile(new URL("../data/papers.json", import.meta.url), "utf8");
-const data = JSON.parse(raw);
+const data = publishedPortfolio(JSON.parse(raw));
 const requiredWritingKeys = ["question", "data", "draft", "format"];
 
 if (!data.meta || !Array.isArray(data.papers)) {
