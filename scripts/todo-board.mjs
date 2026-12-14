@@ -50,29 +50,50 @@ export function initTodoBoard({ root, getPortfolio, notify }) {
   };
 
   let store = { version: 1, items: [] };
+  let savedSnapshot = null;
   try {
     const saved = localStorage.getItem(TODO_STORAGE_KEY);
     if (saved) store = normalizeTodoStore(JSON.parse(saved));
+    savedSnapshot = saved;
   } catch (error) {
     console.warn("Could not load local to-dos", error);
-    notify("无法读取本机待办；请先导出或检查浏览器存储设置");
+    notify("无法读取本机待办，请检查浏览器存储设置");
   }
 
   let date = todayDayKey();
   let activeFilter = "all";
   let hideCompleted = false;
-  let editingId = null;
+  // Keep unfinished edits across date, filter and portfolio re-renders.
+  const edits = new Map();
   let addProjectId = GENERAL_PROJECT_ID;
   let optionSignature = "";
   try { addProjectId = localStorage.getItem(LAST_PROJECT_KEY) || ""; } catch { addProjectId = ""; }
 
-  function save() {
+  function save(successMessage, nextStore = store) {
     try {
-      localStorage.setItem(TODO_STORAGE_KEY, JSON.stringify(store));
+      if (localStorage.getItem(TODO_STORAGE_KEY) !== savedSnapshot) {
+        notify("本机待办有冲突，本页更改未保存。请导出备份后刷新");
+        return false;
+      }
+      const next = JSON.stringify(nextStore);
+      localStorage.setItem(TODO_STORAGE_KEY, next);
+      savedSnapshot = next;
+      if (successMessage) notify(successMessage);
       return true;
     } catch (error) {
       console.warn("Could not save local to-dos", error);
-      notify("待办仅在本次页面中可用：浏览器存储空间不足或已禁用");
+      notify("浏览器存储不可用，请在离开前导出待办");
+      return false;
+    }
+  }
+
+  // Use the same limits for newly created tasks and imported backups.
+  function appendTasks(additions) {
+    try {
+      store = normalizeTodoStore({ ...store, items: [...store.items, ...additions] });
+      return true;
+    } catch {
+      notify("待办数量或内容超出备份限制");
       return false;
     }
   }
@@ -85,9 +106,10 @@ export function initTodoBoard({ root, getPortfolio, notify }) {
       seen.add(project.id);
       return [{ id: String(project.id), label: String(project.shortCode || project.title || project.id), kind }];
     });
-    const activePapers = (portfolio.papers || []).filter(project => project.archived !== true &&
-      !(project.focusStage === "publication" && ["published", "archived"].includes(project.statusCode)));
-    const activeCollaborations = (portfolio.otherProjects || []).filter(project => project.status !== "published");
+    const activePapers = (portfolio.papers || []).filter(project =>
+      !project.archived && project.focusStage !== "publication" && project.statusCode !== "accepted");
+    const activeCollaborations = (portfolio.otherProjects || []).filter(project =>
+      !project.archived && !["accepted", "forthcoming", "online_first", "published", "archived"].includes(project.status));
     // Archived papers keep their historical to-dos, but no longer appear when planning new work.
     return [...collect(activePapers, "paper"), ...collect(activeCollaborations, "other")];
   }
@@ -95,7 +117,7 @@ export function initTodoBoard({ root, getPortfolio, notify }) {
   function projectInfo(projectId, task, known) {
     if (projectId === GENERAL_PROJECT_ID) return { id: projectId, label: GENERAL_LABEL, kind: "general" };
     return known.find(project => project.id === projectId) ||
-      { id: projectId, label: task?.projectName || "已移除的 Project", kind: "removed" };
+      { id: projectId, label: task?.projectName || "历史项目", kind: "removed" };
   }
 
   function renderProjectOptions(known) {
@@ -118,7 +140,8 @@ export function initTodoBoard({ root, getPortfolio, notify }) {
   function countCarryable(dayTasks) {
     const existing = new Set(dayTasks.map(task => `${task.projectId}\u0000${task.text.toLocaleLowerCase()}`));
     let count = 0;
-    for (const task of store.items.filter(item => item.date === shiftDay(date, -1) && !item.completed)) {
+    const previous = shiftDay(date, -1);
+    for (const task of store.items.filter(item => item.date === previous && !item.completed)) {
       const key = `${task.projectId}\u0000${task.text.toLocaleLowerCase()}`;
       if (existing.has(key)) continue;
       existing.add(key);
@@ -130,11 +153,11 @@ export function initTodoBoard({ root, getPortfolio, notify }) {
   function taskMarkup(task) {
     const id = escapeHTML(task.id);
     const title = escapeHTML(task.text);
-    const editor = editingId === task.id;
+    const editor = edits.has(task.id);
     return `<li class="todo-item${task.completed ? " is-done" : ""}" data-todo-row="${id}">
-      <button class="todo-check" type="button" data-todo-toggle="${id}" aria-label="${task.completed ? "标记未完成" : "标记完成"}：${title}" aria-pressed="${task.completed}">${task.completed ? "✓" : ""}</button>
+      <button class="todo-check" type="button" data-todo-toggle="${id}" role="checkbox" aria-label="${title}" aria-checked="${task.completed}">${task.completed ? "✓" : ""}</button>
       <div class="todo-item-body">${editor
-        ? `<form class="todo-edit-form" data-todo-edit-form="${id}"><input name="text" value="${title}" maxlength="240" required aria-label="编辑待办内容" /><button type="submit">保存</button><button type="button" data-todo-cancel="${id}">取消</button></form>`
+        ? `<form class="todo-edit-form" data-todo-edit-form="${id}"><input name="text" value="${escapeHTML(edits.get(task.id))}" maxlength="240" required aria-label="编辑待办内容" /><button type="submit">保存</button><button type="button" data-todo-cancel="${id}">取消</button></form>`
         : `<p class="todo-item-text" data-todo-text="${id}" title="双击可编辑">${title}</p>`}</div>
       ${editor ? "" : `<div class="todo-item-actions">
         <button class="todo-row-action" data-todo-edit="${id}" type="button" title="编辑任务" aria-label="编辑：${title}">✎</button>
@@ -196,26 +219,41 @@ export function initTodoBoard({ root, getPortfolio, notify }) {
     } else {
       const relevantTasks = dayTasks.filter(task => activeFilter === "all" || task.projectId === activeFilter);
       const allDone = relevantTasks.length && relevantTasks.every(task => task.completed);
-      const title = allDone ? "今天的事项都完成啦" : hideCompleted && dayTasks.length ? "没有未完成的任务" : "从一件小事开始";
-      const description = allDone ? "很棒！你可以查看已完成项，或继续添加新的计划。" :
-        hideCompleted && dayTasks.length ? "取消「隐藏已完成」可回看记录。" : "在上方输入任务、选择 Project，按 Enter 就能添加。";
-      ui.content.innerHTML = `<div class="todo-empty"><span class="todo-empty-icon" aria-hidden="true">${allDone ? "✓" : "✧"}</span><strong>${title}</strong><p>${description}</p></div>`;
+      ui.content.innerHTML = `<div class="todo-empty"><strong>${allDone ? "全部完成" : "暂无待办"}</strong></div>`;
     }
   }
 
-  function beginEdit(id) {
-    editingId = id;
+  // The list is replaced during render. Restore the control, or the closest
+  // remaining checkbox if a move, deletion or filter removed the row.
+  function renderRow(id, selector = "[data-todo-toggle]") {
+    const row = `[data-todo-row="${CSS.escape(id)}"]`;
+    const index = [...ui.content.querySelectorAll("[data-todo-row]")].findIndex(node => node.matches(row));
     render();
-    const input = [...ui.content.querySelectorAll("[data-todo-edit-form] input")]
-      .find(node => node.closest("[data-todo-edit-form]")?.dataset.todoEditForm === id);
-    input?.focus();
-    input?.select();
+    const toggles = ui.content.querySelectorAll("[data-todo-toggle]");
+    const target = ui.content.querySelector(`${row} ${selector}`) ||
+      toggles[Math.min(index, toggles.length - 1)] || ui.taskInput;
+    target.focus();
+    if (target.matches(".todo-edit-form input")) target.select();
+  }
+
+  function beginEdit(id) {
+    const task = store.items.find(item => item.id === id);
+    if (!task) return;
+    edits.set(id, task.text);
+    renderRow(id, ".todo-edit-form input");
+  }
+
+  function endEdit(id) {
+    edits.delete(id);
+    renderRow(id, "[data-todo-edit]");
   }
 
   function switchDate(next) {
-    if (!isDayKey(next)) return notify("请选择有效日期");
+    if (!isDayKey(next)) {
+      ui.date.value = date;
+      return notify("请选择有效日期");
+    }
     date = next;
-    editingId = null;
     render();
   }
 
@@ -224,9 +262,13 @@ export function initTodoBoard({ root, getPortfolio, notify }) {
     const text = ui.taskInput.value.trim();
     if (!text) return ui.taskInput.focus();
     const info = projectInfo(addProjectId, null, catalog());
-    try { store.items.push(newTodo({ date, text, projectId: addProjectId, projectName: info.label })); }
+    try {
+      const task = newTodo({ date, text, projectId: addProjectId, projectName: info.label.slice(0, 160) });
+      if (!appendTasks([task])) return;
+    }
     catch (error) { return notify(error.message); }
     save();
+    if (activeFilter !== "all") activeFilter = addProjectId;
     ui.taskInput.value = "";
     render();
     ui.taskInput.focus();
@@ -242,11 +284,12 @@ export function initTodoBoard({ root, getPortfolio, notify }) {
   ui.carry.addEventListener("click", () => {
     const additions = copyUnfinishedFromPreviousDay(store.items, date);
     if (!additions.length) return notify("前一天没有需要延续的新任务");
-    store.items.push(...additions);
-    save();
+    if (!appendTasks(additions)) return;
+    save(`已延续 ${additions.length} 条待办`);
+    activeFilter = "all";
     hideCompleted = false;
     render();
-    notify(`已将 ${additions.length} 条未完成任务延续到 ${dayCaption(date)}`);
+    ui.taskInput.focus();
   });
   ui.exportButton.addEventListener("click", () => { downloadBackup(store, date); notify("待办备份已开始下载"); });
   ui.importInput.addEventListener("change", async () => {
@@ -255,12 +298,11 @@ export function initTodoBoard({ root, getPortfolio, notify }) {
     try {
       const imported = normalizeTodoStore(JSON.parse(await file.text()));
       if (store.items.length && !window.confirm(`导入将替换此浏览器中的 ${store.items.length} 条待办，是否继续？`)) return;
+      if (!save(`已恢复 ${imported.items.length} 条待办`, imported)) return;
       store = imported;
-      editingId = null;
+      edits.clear();
       activeFilter = "all";
-      save();
       render();
-      notify(`已恢复 ${store.items.length} 条待办`);
     } catch (error) { notify(`导入失败：${error.message}`); }
     finally { ui.importInput.value = ""; }
   });
@@ -269,7 +311,12 @@ export function initTodoBoard({ root, getPortfolio, notify }) {
     const shift = event.target.closest("[data-todo-shift]");
     if (shift) return switchDate(shiftDay(date, Number(shift.dataset.todoShift)));
     const filter = event.target.closest("[data-todo-filter]");
-    if (filter) { activeFilter = filter.dataset.todoFilter; return render(); }
+    if (filter) {
+      activeFilter = filter.dataset.todoFilter;
+      render();
+      ui.filters.querySelector('[aria-pressed="true"]')?.focus();
+      return;
+    }
     const toggle = event.target.closest("[data-todo-toggle]");
     if (toggle) {
       const task = store.items.find(item => item.id === toggle.dataset.todoToggle);
@@ -277,54 +324,58 @@ export function initTodoBoard({ root, getPortfolio, notify }) {
       task.completed = !task.completed;
       task.updatedAt = new Date().toISOString();
       save();
-      return render();
+      return renderRow(task.id);
     }
     const edit = event.target.closest("[data-todo-edit]");
     if (edit) return beginEdit(edit.dataset.todoEdit);
-    if (event.target.closest("[data-todo-cancel]")) { editingId = null; return render(); }
+    const cancel = event.target.closest("[data-todo-cancel]");
+    if (cancel) return endEdit(cancel.dataset.todoCancel);
     const move = event.target.closest("[data-todo-move]");
     if (move) {
       const task = store.items.find(item => item.id === move.dataset.todoMove);
       if (!task) return;
       const next = shiftDay(task.date, 1);
+      if (!isDayKey(next)) return notify("超出可选日期范围");
       if (store.items.some(item => item.date === next && item.projectId === task.projectId && item.text.toLocaleLowerCase() === task.text.toLocaleLowerCase())) {
         return notify("后一天已有同名待办，请先检查以免重复");
       }
       task.date = next;
       task.completed = false;
       task.updatedAt = new Date().toISOString();
-      save();
-      render();
-      return notify(`已移到 ${dayCaption(next)}`);
+      save(`已移到 ${dayCaption(next)}`);
+      return renderRow(task.id);
     }
     const deletion = event.target.closest("[data-todo-delete]");
     if (deletion) {
       const task = store.items.find(item => item.id === deletion.dataset.todoDelete);
       if (!task || !window.confirm(`删除待办「${task.text}」？`)) return;
       store.items = store.items.filter(item => item.id !== task.id);
-      save();
-      render();
-      notify("已删除待办");
+      save("已删除待办");
+      renderRow(task.id);
     }
   });
 
+  ui.content.addEventListener("input", event => {
+    const form = event.target.closest("[data-todo-edit-form]");
+    if (form) edits.set(form.dataset.todoEditForm, event.target.value);
+  });
   ui.content.addEventListener("submit", event => {
     const form = event.target.closest("[data-todo-edit-form]");
     if (!form) return;
     event.preventDefault();
     const task = store.items.find(item => item.id === form.dataset.todoEditForm);
     const text = form.elements.text.value.trim();
-    if (!task || !text) return;
+    if (!task || !text) return form.elements.text.focus();
     task.text = text;
     task.updatedAt = new Date().toISOString();
-    editingId = null;
     save();
-    render();
+    endEdit(task.id);
   });
   ui.content.addEventListener("keydown", event => {
-    if (event.key === "Escape" && event.target.closest("[data-todo-edit-form]")) {
-      editingId = null;
-      render();
+    const form = event.target.closest("[data-todo-edit-form]");
+    if (event.key === "Escape" && !event.isComposing && form) {
+      event.preventDefault();
+      endEdit(form.dataset.todoEditForm);
     }
   });
   ui.content.addEventListener("dblclick", event => {

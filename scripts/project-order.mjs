@@ -2,6 +2,7 @@
 const revisions = new Set(["revision_1", "revision_2", "revision_3", "revision_resubmitted"]);
 export function matchesStageFilter(paper, stage) {
   if (stage === "writing" || stage === "publication" || stage === "submission") return paper.focusStage === stage;
+  if (stage === "rejected" || stage === "submitted") return paper.statusCode === stage;
   if (stage === "review") return paper.focusStage === "submission" && ["under_review", "decision_pending"].includes(paper.statusCode);
   if (stage === "revision") return paper.focusStage === "submission" && revisions.has(paper.statusCode);
   return true;
@@ -20,7 +21,7 @@ export function selectProjects(papers, { query = "", stage = "all", sort = "cust
   const priority = { high: 3, medium: 2, low: 1 };
   return papers.map((paper, index) => ({ paper, index }))
     .filter(({ paper }) => {
-      const text = [paper.title, paper.shortCode, paper.authors, paper.currentVenue, paper.nextAction,
+      const text = [paper.title, paper.shortCode, paper.authors, paper.currentVenue, paper.venueSummary, paper.nextAction,
         ...(paper.tags || []), statusLabel(paper.focusStage, paper.statusCode)].filter(Boolean).join(" ").toLocaleLowerCase();
       return (!needle || text.includes(needle)) && matchesStageFilter(paper, stage);
     })

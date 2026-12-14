@@ -1,3 +1,4 @@
+import { publishedPortfolio } from "./published-portfolio.mjs";
 import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -8,7 +9,7 @@ import { selectProjects } from './project-order.mjs';
 import { recommendNextAction } from './action-rules.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = fileURLToPath(new URL('../', import.meta.url));
-const real = JSON.parse(await readFile(resolve(root,'data/papers.json'),'utf8'));
+const real = publishedPortfolio(JSON.parse(await readFile(resolve(root,'data/papers.json'),'utf8')));
 const fixture = structuredClone(real);
 fixture.papers = Array.from({length:5}, (_,i)=> ({...structuredClone(real.papers[0]), id:`test-${i}`,title:`Alpha Project ${i}`, shortCode:`Project ${i}`, focusStage:'writing',statusCode:'manuscript_writing',statusStartedAt:'2026-08-01',statusTimeline:[],startedAt:'2025-01-01',updatedAt:`2026-10-0${i+1}`,priority:['low','medium','high','medium','high'][i],pinned:i===0,showInAttention:true,nextAction:i===1?'我的自定义行动':'',nextDue:['2026-10-01','','2026-10-20','2026-10-20',''][i],submissions:[{journal:'Test Journal',status:'under_review',statusStartedAt:'2026-08-01',statusEndedAt:'',submittedAt:'2026-07-20',customMetadata:'preserve me'}]}));
 fixture.papers[2].focusStage='submission'; fixture.papers[2].statusCode='under_review';
@@ -65,6 +66,29 @@ try {
   await page.locator('.paper-title-button').first().click();
   assert.equal(await page.locator('#paperDialog [name=focusStage]').count(),0,'Reading mode has no edit fields');
   assert.equal(await page.locator('#savePaperButton').isVisible(),false);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('paperflow-draft-v1')),null);
+  // A read-only session can find a manuscript and enter edit mode directly.
+  const rejected = real.papers.filter(p=>p.statusCode==='rejected');
+  const submitted = real.papers.filter(p=>p.focusStage==='submission'&&['submitted','under_review','decision_pending'].includes(p.statusCode));
+  assert.equal(Number(await page.locator('.metric-rejected strong').innerText()), rejected.length);
+  assert.equal(Number(await page.locator('.metric-submitted strong').innerText()), submitted.length);
+  await page.locator('.metric-rejected').click();
+  assert.equal(await page.locator('[data-pipeline-paper-id]').count(),rejected.length);
+  await page.locator('[data-close-pipeline-selection]').click();
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.pipelineBucket),'rejected');
+  await page.keyboard.press('Control+k');
+  const sample = activePapers.find(p=>p.currentVenue && p.focusStage==='submission');
+  await page.locator('#allPapersSearch').fill(sample.currentVenue);
+  const hit = page.locator(`[data-all-paper-id="${sample.id}"]`);
+  assert.equal(await hit.isVisible(),true);
+  await hit.click();
+  await page.locator('#editPaperButton').click();
+  assert.equal(await page.locator('[name=currentVenue]').inputValue(),sample.currentVenue);
+  assert.equal(await page.locator('[name=statusCode]').inputValue(),sample.statusCode);
+  await page.keyboard.press('Escape');
+  await page.locator('#allPapersDialog[open]').waitFor();
+  assert.equal(await page.locator('#allPapersSearch').inputValue(),sample.currentVenue);
   await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(()=>localStorage.getItem('paperflow-draft-v1')),null);
   await page.route('**/data/papers.json',route=>route.fulfill({json:fixture}));
@@ -165,7 +189,10 @@ try {
   assert.equal((await draft()).papers.find(p=>p.id==='test-1').focusStage,'writing');
   await field('statusEffectiveAt').fill('2026-10-08'); await save();
   // Closing must never save edits; cleared fields must survive reload.
-  await open('test-1'); await field('nextAction').fill('不要保存'); await close();
+  await open('test-1'); await field('nextAction').fill('不要保存');
+  page.once('dialog',d=>d.dismiss()); await page.keyboard.press('Escape');
+  assert.equal(await field('nextAction').inputValue(),'不要保存');
+  page.once('dialog',d=>d.accept()); await close();
   assert.notEqual((await draft()).papers.find(p=>p.id==='test-1').nextAction,'不要保存');
   await open('test-1'); await field('nextAction').fill(''); await field('nextDue').fill(''); await save();
   await page.reload(); await page.waitForSelector('.paper-card');
@@ -174,6 +201,9 @@ try {
   // Every entry opens the same single dialog.
   await page.locator('#openAllPapersButton').click(); await page.locator('[data-all-paper-id="test-1"]').click();
   assert.equal(await page.locator('dialog[open]').count(),1); assert.equal(await field('focusStage').count(),1); await close();
+  await page.locator('#allPapersDialog[open]').waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.allPaperId),'test-1');
+  await page.keyboard.press('Escape');
   await page.locator('[data-focus-open]').click(); assert.equal(await field('focusStage').count(),1); await close();
   await page.locator('[data-attention-id]').first().click(); assert.equal(await field('focusStage').count(),1); await close();
   await page.locator('#addPaperButton').click();
@@ -222,12 +252,36 @@ try {
   }
   await page.locator('#toggleManageButton').click(); await open('test-0');
   assert.equal(await field('focusStage').count(),0); assert.equal(await page.locator('#savePaperButton').isVisible(),false);
+  await page.keyboard.press('Escape');
+  await page.locator('#navToggle').click();
+  assert.equal(await page.locator('#mainNav').isVisible(),true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#mainNav').isVisible(),false);
+  await page.locator('[data-paper-id="test-0"] [data-edit]').click();
+  await field('statusEffectiveAt').fill('2026-10-08');
+  await page.locator('[data-quick-status="forthcoming"]').click();
+  assert.equal(await field('focusStage').inputValue(),'publication');
+  await page.keyboard.press('Control+Enter');
+  await page.locator('#paperDialog').waitFor({state:'hidden'});
+  const promoted = (await draft()).papers.find(p=>p.id==='test-0');
+  assert.equal(promoted.submissions.at(-1).status,'accepted');
+  assert.equal(promoted.statusCode,'forthcoming');
+  assert.equal(await page.locator('[data-archive-open="test-0"]').isVisible(),true);
+  assert.equal(await page.locator('#todoProjectSelect option[value="test-0"]').count(),0);
   assert.deepEqual(errors,[],'No unhandled page errors');
   const realContext = await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'Asia/Shanghai'});
   await realContext.route(/fonts\.(googleapis|gstatic)\.com/,route=>route.abort());
   const realPage = await realContext.newPage();
   realPage.on('pageerror',e=>errors.push(e.message));
   await realPage.goto(url); await realPage.waitForSelector('.paper-card');
+  await realPage.screenshot({path:resolve(output,'real-overview.png')});
+  for (const width of [320,360,390,600,768,1024,1231,1440]) {
+    await realPage.setViewportSize({width,height:900});
+    assert.ok(await realPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Real page overflow '+width);
+    await realPage.locator('#openAllPapersButton').click();
+    assert.ok(await realPage.locator('.all-papers-list').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Search overflow '+width);
+    await realPage.keyboard.press('Escape');
+  }
   await realPage.locator('#projects').scrollIntoViewIfNeeded();
   await realPage.screenshot({path:resolve(output,'real-desktop-projects.png')});
   await realPage.locator('#publications').scrollIntoViewIfNeeded();

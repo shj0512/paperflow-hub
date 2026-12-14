@@ -10,21 +10,23 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./styles.css?v=20261027-publications" />
+    <link rel="stylesheet" href="./styles.css?v=20261214-workspace" />
   </head>
   <body>
+    <a class="skip-link" href="#projects">跳到在研项目</a>
     <header class="site-header">
-      <a class="brand" href="#overview" aria-label="返回页面顶部">
+      <a class="brand" href="#overview" aria-label="Paperflow · 返回顶部">
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M10 10.5h20v19H10z" fill="none" stroke="currentColor" stroke-width="2" /><path d="M15 15h10M15 20h10M15 25h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><circle cx="30" cy="10" r="5" fill="#8fd0ff" /></svg></span>
         <strong>Paperflow</strong>
       </a>
-      <nav class="top-nav" aria-label="主要导航"><a href="#overview">Overview</a><a href="#portfolioOverview">Pipeline</a><a href="#projects">Projects</a><a href="#publications">Publications</a><a href="#other-projects">Other Projects</a></nav>
+      <button type="button" class="nav-toggle" id="navToggle" aria-controls="mainNav" aria-expanded="false" aria-label="主要导航"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+      <nav class="top-nav" id="mainNav" aria-label="主要导航"><a href="#portfolioOverview">Pipeline</a><a href="#dailyTodoBoard">To-do</a><a href="#projects">Projects</a><a href="#publications">Publications</a><a href="#other-projects">Other Projects</a></nav>
       <div class="header-actions">
-        <button class="button" id="openAllPapersButton" type="button">All Papers</button>
+        <button class="button" id="openAllPapersButton" type="button" aria-label="All Papers · 搜索全部论文" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" title="全部论文 (Ctrl / ⌘ K)"><svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>All Papers</span></button>
         <button class="button header-manage-only" id="headerAddPaperButton" type="button">＋ Add Paper</button>
         <button class="button header-manage-only" id="openToolsButton" type="button">Data</button>
-        <button class="button header-manage-only" id="headerPublishButton" type="button">Publish</button>
-        <button class="button button-primary" id="toggleManageButton" type="button">Manage</button>
+        <button class="button header-manage-only" id="headerPublishButton" type="button"><span id="draftBanner" hidden>草稿 · </span>Publish</button>
+        <button class="button button-primary" id="toggleManageButton" type="button" aria-pressed="false">Manage</button>
       </div>
     </header>
 
@@ -48,14 +50,13 @@
         </div>
         <div class="pipeline-selection" id="overviewPipelineSelection" hidden></div>
         <section class="attention-section" aria-labelledby="attentionTitle">
-          <div class="section-label-row"><span class="section-kicker" id="attentionTitle">NEEDS ATTENTION</span><small>按 Priority 排序 · 在项目 Advanced Settings 中选择显示项目</small></div>
+          <div class="section-label-row"><span class="section-kicker" id="attentionTitle">NEEDS ATTENTION</span></div>
           <div class="attention-list" id="needsAttention"></div>
           <section class="todo-board" id="dailyTodoBoard" aria-labelledby="todoBoardTitle">
             <div class="todo-board-head">
               <div class="todo-board-intro">
                 <span class="todo-eyebrow"><span class="todo-live-dot" aria-hidden="true"></span> DAILY TO-DO</span>
-                <h3 id="todoBoardTitle">每天的小目标，稳步推进<span class="todo-date-caption" id="todoDateCaption"></span></h3>
-                <p>按日期和 Project 安排任务，随时勾选、修改或延续到明天。</p>
+                <h3 id="todoBoardTitle">每日待办<span class="todo-date-caption" id="todoDateCaption" aria-live="polite"></span></h3>
               </div>
               <div class="todo-progress-summary" aria-live="polite">
                 <strong id="todoProgressText">0 / 0 <span>完成</span></strong>
@@ -63,7 +64,7 @@
               </div>
             </div>
             <div class="todo-toolbar">
-              <div class="todo-date-controls" aria-label="切换待办日期">
+              <div class="todo-date-controls" role="group" aria-label="切换待办日期">
                 <button class="todo-icon-button" type="button" data-todo-shift="-1" aria-label="前一天">‹</button>
                 <label class="visually-hidden" for="todoDateInput">待办日期</label>
                 <input id="todoDateInput" type="date" aria-label="待办日期" />
@@ -78,51 +79,49 @@
               <button class="todo-add-button" type="submit">添加任务 <span aria-hidden="true">↵</span></button>
             </form>
             <div class="todo-filter-bar">
-              <div class="todo-filters" id="todoFilters" aria-label="筛选 Project"></div>
+              <div class="todo-filters" id="todoFilters" role="group" aria-label="筛选 Project"></div>
               <label class="todo-completed-toggle"><input id="todoHideCompleted" type="checkbox" />隐藏已完成</label>
             </div>
-            <div class="todo-content" id="todoContent" aria-live="polite"></div>
+            <div class="todo-content" id="todoContent"></div>
             <div class="todo-board-foot">
               <span>仅保存在此浏览器 · 不随论文数据发布</span>
-              <div><button id="todoExportButton" type="button">↓ 导出待办</button><label for="todoImportInput" class="todo-import-label">↑ 导入备份</label><input id="todoImportInput" type="file" accept="application/json,.json" hidden /></div>
+              <div><button id="todoExportButton" type="button">↓ 导出待办</button><label class="todo-import-label">↑ 导入备份<input id="todoImportInput" type="file" accept="application/json,.json" class="visually-hidden" /></label></div>
             </div>
           </section>
         </section>
       </section>
 
-      <section class="section shell" id="projects">
+      <section class="section shell" id="projects" tabindex="-1">
         <div class="section-heading project-heading">
-          <div><span class="section-kicker">ACTIVE RESEARCH</span><h2>在研论文项目</h2><p>集中管理撰写、投稿与返修；已录用及已发表成果统一在下方展示。</p></div>
+          <div><span class="section-kicker">ACTIVE RESEARCH</span><h2>在研论文项目</h2></div>
           <button class="button button-primary project-add-button" id="addPaperButton" type="button">＋ Add Paper</button>
         </div>
         <div class="project-toolbar">
-          <label class="search-box"><span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="Search projects..." aria-label="搜索论文项目" /></label>
-          <label class="toolbar-select"><span>Stage</span><select id="stageFilter"><option value="all">All</option><option value="writing">Writing</option><option value="submission">Submission · 全部投稿</option><option value="review">Under Review</option><option value="revision">Revision</option></select></label>
-          <label class="toolbar-select"><span>Sort · Projects</span><select id="sortSelect" aria-describedby="projectListHint"><option value="custom">Custom Order</option><option value="priority">Priority</option><option value="deadline">Deadline</option><option value="updated">Last Updated</option><option value="started">Start Date</option></select></label>
+          <label class="search-box"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="searchInput" type="search" placeholder="搜索标题、作者或期刊" aria-label="搜索论文项目" /></label>
+          <label class="toolbar-select"><span>Stage</span><select id="stageFilter"><option value="all">All</option><option value="writing">Writing</option><option value="submission">Submission · 全部投稿</option><option value="submitted">已投稿</option><option value="rejected">拒稿</option><option value="review">Under Review</option><option value="revision">Revision</option></select></label>
+          <label class="toolbar-select"><span>Sort</span><select id="sortSelect" aria-describedby="projectListHint"><option value="custom">Custom Order</option><option value="priority">Priority</option><option value="deadline">Deadline</option><option value="updated">Last Updated</option><option value="started">Start Date</option></select></label>
         </div>
-        <p class="project-list-hint" id="projectListHint"></p>
-        <div class="paper-list" id="paperList" aria-live="polite"></div>
+        <p class="project-list-hint" id="projectListHint" role="status"></p>
+        <div class="paper-list" id="paperList"></div>
       </section>
 
       <section class="section shell publications-section" id="publications" aria-labelledby="publicationsHeading">
         <div class="publications-banner">
           <div>
             <span class="section-kicker">PUBLICATION ARCHIVE</span>
-            <h2 id="publicationsHeading">已发表成果</h2>
-            <p>已录用待发表与已发表的主导论文、合作成果在这里集中展示，区分录用与发表状态；已发表成果附上可核验的正式来源。</p>
+            <h2 id="publicationsHeading">已录用与已发表成果</h2>
           </div>
           <div class="publication-counter"><strong id="publicationCount">—</strong><span>Accepted &amp; Published</span></div>
         </div>
         <div class="publication-toolbar">
           <div class="publication-filters" id="publicationFilters" role="group" aria-label="按研究角色筛选已录用及已发表成果"></div>
-          <span class="publication-hint">按录用或发表年份归档 · 点击 DOI / 期刊页面查看原文</span>
         </div>
         <div class="publication-years" id="publicationArchive" aria-live="polite"></div>
       </section>
 
       <section class="section shell other-projects-section" id="other-projects">
         <div class="section-heading other-projects-heading">
-          <div><span class="section-kicker">OTHER PROJECTS</span><h2>进行中的合作项目</h2><p>已发表的合作论文统一列入上方的 Publications 归档。</p></div>
+          <div><span class="section-kicker">OTHER PROJECTS</span><h2>进行中的合作项目</h2></div>
         </div>
         <div class="other-projects-grid" id="otherProjectsList" aria-live="polite"></div>
       </section>
@@ -133,10 +132,10 @@
       <a href="https://github.com/shj0512/paperflow-hub" target="_blank" rel="noreferrer">GitHub · paperflow-hub ↗</a>
     </footer>
 
-    <dialog class="all-papers-dialog" id="allPapersDialog">
+    <dialog class="all-papers-dialog" id="allPapersDialog" aria-labelledby="allPapersTitle">
       <div class="dialog-shell">
-        <div class="dialog-header"><div><span class="section-kicker">ALL PAPERS</span><h2>全部论文 · 快捷导航</h2></div><button class="close-button" id="closeAllPapersButton" type="button" aria-label="关闭">×</button></div>
-        <div class="all-papers-intro"><span>无需滚动即可查看全部项目；点击论文直接查看或更新。</span><strong id="allPapersModeHint">Reading Mode</strong></div>
+        <div class="dialog-header"><div><span class="section-kicker">ALL PAPERS</span><h2 id="allPapersTitle">全部论文</h2></div><button class="close-button" id="closeAllPapersButton" type="button" aria-label="关闭">×</button></div>
+        <div class="all-papers-intro"><input type="search" id="allPapersSearch" aria-label="搜索全部论文" placeholder="标题、简称、作者或期刊" autofocus autocomplete="off" /><strong id="allPapersModeHint" role="status"></strong></div>
         <div class="all-papers-list" id="allPapersList"></div>
       </div>
     </dialog>
@@ -145,42 +144,42 @@
       <form method="dialog" class="dialog-shell" id="paperForm">
         <div class="dialog-header"><div><span class="section-kicker" id="dialogKicker">PAPER DETAILS</span><h2 id="dialogTitle">论文详情</h2></div><button class="close-button" type="button" data-close-paper aria-label="关闭">×</button></div>
         <div id="dialogBody" class="dialog-body"></div>
-        <div class="dialog-footer" id="dialogFooter"><div class="dialog-footer-left"><span id="dialogHint">阅读模式</span></div><div><button class="button" type="button" data-close-paper>关闭</button><button class="button button-primary" id="savePaperButton" type="submit">保存项目</button></div></div>
+        <div id="editorError" role="alert" hidden></div>
+        <div class="dialog-footer" id="dialogFooter"><div class="dialog-footer-left"><span id="dialogHint"></span></div><div><button class="button" type="button" data-close-paper>关闭</button><button class="button button-primary" id="editPaperButton" type="button">编辑</button><button class="button button-primary" id="savePaperButton" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl / ⌘ Enter">保存草稿</button></div></div>
       </form>
     </dialog>
 
-    <dialog class="codes-dialog" id="codesDialog">
+    <dialog class="codes-dialog" id="codesDialog" aria-labelledby="codesTitle">
       <form method="dialog" class="dialog-shell" id="codesForm">
-        <div class="dialog-header"><div><span class="section-kicker">VIEW OPTIONS</span><h2>项目显示设置</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="关闭">×</button></div>
+        <div class="dialog-header"><div><span class="section-kicker">VIEW OPTIONS</span><h2 id="codesTitle">项目显示设置</h2></div><button class="close-button" value="cancel" formnovalidate aria-label="关闭">×</button></div>
         <div class="codes-editor" id="codesEditor"></div>
-        <div class="dialog-footer"><span>修改论文简称，并选择哪些项目显示在 Needs Attention；项目顺序可直接拖动。</span><div><button class="button" value="cancel" formnovalidate>关闭</button><button class="button button-primary" type="submit">保存显示设置</button></div></div>
+        <div class="dialog-footer"><span>本机草稿</span><div><button class="button" value="cancel" formnovalidate>关闭</button><button class="button button-primary" type="submit">保存显示设置</button></div></div>
       </form>
     </dialog>
 
-    <dialog class="tools-dialog" id="toolsDialog">
+    <dialog class="tools-dialog" id="toolsDialog" aria-labelledby="toolsTitle">
       <div class="dialog-shell">
-        <div class="dialog-header"><div><span class="section-kicker">DATA</span><h2>数据与发布工具</h2></div><button class="close-button" id="closeToolsButton" type="button" aria-label="关闭">×</button></div>
+        <div class="dialog-header"><div><span class="section-kicker">DATA</span><h2 id="toolsTitle">数据与发布工具</h2></div><button class="close-button" id="closeToolsButton" type="button" aria-label="关闭">×</button></div>
         <div class="tools-grid">
           <button class="tool-card" id="editCodesButton" type="button"><span>☷</span><strong>批量显示设置</strong><small>简称与 Needs Attention</small></button>
-          <button class="tool-card" id="exportButton" type="button"><span>↓</span><strong>导出 JSON</strong><small>保存完整数据备份</small></button>
-          <label class="tool-card" for="importInput"><span>↑</span><strong>导入 JSON</strong><small>从备份恢复本机草稿</small></label><input id="importInput" type="file" accept="application/json,.json" hidden />
-          <button class="tool-card" id="publishButton" type="button"><span>↗</span><strong>发布到 GitHub</strong><small>复制数据并打开安全编辑页</small></button>
-          <button class="tool-card danger" id="resetButton" type="button"><span>↺</span><strong>恢复已发布版本</strong><small>清除当前设备草稿</small></button>
+          <button class="tool-card" id="exportButton" type="button"><span>↓</span><strong>导出 JSON</strong></button>
+          <label class="tool-card" aria-label="导入 JSON"><span>↑</span><strong>导入 JSON</strong><input id="importInput" type="file" aria-label="导入 JSON" accept="application/json,.json" class="visually-hidden" /></label>
+          <button class="tool-card" id="publishButton" type="button"><span>↗</span><strong>发布到 GitHub</strong></button>
+          <button class="tool-card danger" id="resetButton" type="button"><span>↺</span><strong>恢复已发布版本</strong></button>
         </div>
-        <div class="security-note"><strong>修改权限</strong><p>页面访客只能阅读；管理改动先保存在当前设备，只有拥有仓库写权限的账号才能正式发布。</p></div>
+        <div class="security-note"><strong>修改权限</strong><p>草稿保存在本机。发布需要仓库写入权限。</p></div>
       </div>
     </dialog>
 
-    <dialog class="publish-dialog" id="publishDialog">
+    <dialog class="publish-dialog" id="publishDialog" aria-labelledby="publishTitle">
       <div class="dialog-shell">
-        <div class="dialog-header"><div><span class="section-kicker">PUBLISH</span><h2>发布更新</h2></div><button class="close-button" id="closePublishButton" type="button" aria-label="关闭">×</button></div>
-        <ol class="publish-steps"><li><span>1</span><div><strong>复制当前数据</strong><p>将完整 JSON 放入剪贴板。</p></div></li><li><span>2</span><div><strong>打开 GitHub 编辑页</strong><p>登录后替换 data/papers.json 并提交。</p></div></li><li><span>3</span><div><strong>等待自动部署</strong><p>GitHub Pages 会发布最新版本。</p></div></li></ol>
-        <div class="publish-actions"><button class="button" id="copyDataButton" type="button">复制数据</button><a class="button button-primary" id="githubEditLink" href="https://github.com/shj0512/paperflow-hub/edit/main/data/papers.json" target="_blank" rel="noreferrer">打开 GitHub 编辑页 ↗</a></div>
+        <div class="dialog-header"><div><span class="section-kicker">PUBLISH</span><h2 id="publishTitle">发布更新</h2></div><button class="close-button" id="closePublishButton" type="button" aria-label="关闭">×</button></div>
+        <p class="publish-path">在 GitHub 替换 <code>data/papers.json</code> 并提交</p>
+        <div class="publish-actions"><button class="button" id="copyDataButton" type="button">复制数据</button><a class="button button-primary" id="githubEditLink" href="https://github.com/shj0512/paperflow-hub/edit/main/data/papers.json" target="_blank" rel="noreferrer">复制并打开 GitHub ↗</a></div>
       </div>
     </dialog>
 
-    <div class="draft-banner" id="draftBanner" hidden><span>当前显示这台设备上的未发布草稿</span><button id="draftPublishButton" type="button">发布更新</button></div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script type="module" src="./app.js?v=20261128-paper-title-sync"></script>
+    <script type="module" src="./app.js?v=20261214-workspace"></script>
   </body>
 </html>

@@ -1,11 +1,13 @@
-import { selectProjects, moveProject } from "./scripts/project-order.mjs";
+import { publishedPortfolio } from "./scripts/published-portfolio.mjs";
+import { selectProjects, moveProject } from "./scripts/project-order.mjs?v=20261214";
 import { recommendNextAction, resolveActionRecommendation } from "./scripts/action-rules.mjs?v=20261110-submitted";
-import { buildStatusTransition } from "./scripts/status-engine.mjs";
-import { initTodoBoard } from "./scripts/todo-board.mjs";
+import { mergePublishedFields } from "./scripts/draft-migration.mjs";
+import { buildStatusTransition, syncSubmissionThreads } from "./scripts/status-engine.mjs?v=20261214";
+import { initTodoBoard } from "./scripts/todo-board.mjs?v=20261214";
 
 const DATA_URL = "./data/papers.json";
 const STORAGE_KEY = "paperflow-draft-v1";
-const MIGRATION_BACKUP_KEY = "paperflow-draft-pre-20261110-backup";
+const MIGRATION_BACKUP_KEY = "paperflow-draft-pre-20261214-backup";
 const REPO_EDIT_URL = "https://github.com/shj0512/paperflow-hub/edit/main/data/papers.json";
 
 const defaultWritingSteps = [
@@ -100,11 +102,16 @@ const els = {
   copyDataButton: document.querySelector("#copyDataButton"),
   githubEditLink: document.querySelector("#githubEditLink"),
   draftBanner: document.querySelector("#draftBanner"),
-  draftPublishButton: document.querySelector("#draftPublishButton"),
+  editPaperButton: document.querySelector("#editPaperButton"),
+  editorError: document.querySelector("#editorError"),
+  allPapersSearch: document.querySelector("#allPapersSearch"),
+  navToggle: document.querySelector("#navToggle"),
+  mainNav: document.querySelector("#mainNav"),
   toast: document.querySelector("#toast")
 };
 
 let publishedData;
+let publishedSnapshot;
 let data;
 let isManageMode = false;
 let hasLocalDraft = false;
@@ -118,6 +125,11 @@ let selectedPipelineBucket = null;
 let draggedPaperId = null;
 let todoBoard;
 let publicationFilter = "all";
+let savedDraft = null;
+let editorDirty = false;
+let threadEdits = false;
+let returnTarget = null;
+let searchOrigin = false;
 
 function escapeHTML(value = "") {
   return String(value)
@@ -200,7 +212,7 @@ function statusPeriodText(start, end) {
 }
 
 function statusLabel(stage, status) {
-  if (stage === "submission" && status === "accepted") return "接收（历史记录）";
+  if (stage === "submission" && status === "accepted") return "已录用";
   return stageStatuses[stage]?.find(([value]) => value === status)?.[1] || "状态待设置";
 }
 
@@ -233,9 +245,8 @@ function inferLegacyStatus(paper, stage) {
 
 function normalizeSubmissionStatus(status, paperStatus) {
   if (stageStatuses.submission.some(([value]) => value === status)) return status;
-  if (status === "submitted") return "under_review";
+
   if (status === "revision") return paperStatus?.startsWith("revision_") ? paperStatus : "revision_1";
-  if (status === "rejected") return status;
   if (status === "accepted") return "accepted";
   return "under_review";
 }
@@ -307,53 +318,6 @@ function normalizePortfolio(value) {
   return { ...value, meta: { ...value.meta, version: Math.max(7, Number(value.meta?.version || 0)) }, papers: (value.papers || []).map(normalizePaper) };
 }
 
-function mergePublishedFields(draft, published) {
-  const publishedById = new Map((published.papers || []).map((paper) => [paper.id, paper]));
-  const removedIds = new Set(published.meta?.removedPaperIds || []);
-  const statusSyncIds = new Set(published.meta?.statusSyncPaperIds || []);
-  if (Number(draft.meta?.version || 0) < 8 && Number(published.meta?.version || 0) >= 8) statusSyncIds.add("quantum-academic-entrepreneurship");
-  const otherStatusSyncIds = new Set(published.meta?.otherStatusSyncProjectIds || []);
-  const existing = (draft.papers || []).filter((paper) => !removedIds.has(paper.id));
-  const existingIds = new Set(existing.map((paper) => paper.id));
-  // 旧版本草稿不丢弃：保留工作进度，只补入这一版正式新增的项目。
-  for (const id of published.meta?.addedPaperIds || []) {
-    if (!existingIds.has(id) && publishedById.has(id)) existing.push(deepClone(publishedById.get(id)));
-  }
-  const originalOther = new Map((draft.otherProjects || []).map((project) => [project.id, project]));
-  return {
-    ...draft,
-    meta: { ...draft.meta, ...published.meta, lastUpdated: draft.meta?.lastUpdated || published.meta.lastUpdated },
-    papers: existing.map((paper) => {
-      const source = publishedById.get(paper.id) || {};
-      // 发布时明确更新的论文状态，应在版本迁移后覆盖旧设备中的过期草稿。
-      // 其他论文及未涉及的优先级、排序等本地设置仍保持不变。
-      const syncStatus = statusSyncIds.has(paper.id);
-      return {
-        ...paper,
-        ...(syncStatus ? {
-          title: source.title, shortCode: source.shortCode,
-          focusStage: source.focusStage, statusCode: source.statusCode, stageLabel: source.stageLabel,
-          statusStartedAt: source.statusStartedAt, statusTimeline: source.statusTimeline,
-          submissions: source.submissions, progress: source.progress, writing: source.writing,
-          updatedAt: source.updatedAt, lastActionAt: source.lastActionAt
-        } : {}),
-        // 正式出版信息以核实过的站点数据为准，其余本机工作记录仍然保留。
-        ...(source.archived ? { title: source.title, authors: source.authors, archived: true, publication: source.publication,
-          links: source.links, currentVenue: source.currentVenue, venueSummary: source.venueSummary } : {}),
-        nextAction: source.archived ? "" : syncStatus ? source.nextAction : paper.nextAction ?? source.nextAction ?? "",
-        nextDue: syncStatus ? source.nextDue : paper.nextDue ?? source.nextDue ?? "",
-        venueSummary: source.archived || syncStatus ? source.venueSummary : paper.venueSummary ?? source.venueSummary ?? "",
-        currentVenue: source.archived || syncStatus ? source.currentVenue : paper.currentVenue ?? venueFromLegacy(source),
-        notes: syncStatus ? source.notes : paper.notes ?? source.notes ?? ""
-      };
-    }),
-    otherProjects: [...(published.otherProjects || []).map((project) => project.archived ? project : otherStatusSyncIds.has(project.id) ? {
-      ...project, ...(originalOther.get(project.id) || {}), status: project.status, venue: project.venue, citation: project.citation, updatedAt: project.updatedAt
-    } : originalOther.get(project.id) || project),
-      ...(draft.otherProjects || []).filter((project) => !(published.otherProjects || []).some((source) => source.id === project.id))]
-  };
-}
-
 function isValidData(value) {
   return Boolean(value?.meta && Array.isArray(value.papers) && value.papers.every((paper) => paper.id && paper.title && paper.shortCode));
 }
@@ -373,6 +337,8 @@ function createBlankPaper() {
 }
 
 function showToast(message) {
+  const parent = document.querySelector("dialog[open]") || document.body;
+  if (els.toast.parentElement !== parent) parent.append(els.toast);
   els.toast.textContent = message;
   els.toast.classList.add("show");
   window.clearTimeout(toastTimer);
@@ -385,35 +351,48 @@ function setDraftState(isDraft) {
 }
 
 function saveLocalDraft() {
-  data.meta.lastUpdated = new Date().toISOString();
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  setDraftState(true);
+  try {
+    if (localStorage.getItem(STORAGE_KEY) !== savedDraft) throw new Error("草稿已在其他标签页更新，请刷新后再试");
+    data.meta.lastUpdated = new Date().toISOString();
+    data.meta.manualUpdatedAt = todayISO();
+    const serialized = JSON.stringify(data);
+    localStorage.setItem(STORAGE_KEY, serialized);
+    savedDraft = serialized;
+    setDraftState(true);
+    return true;
+  } catch (error) {
+    data = savedDraft ? normalizePortfolio(JSON.parse(savedDraft)) : deepClone(publishedData);
+    const message = error.name === "Error" ? error.message : "草稿未保存，请检查浏览器存储空间和权限";
+    if (els.paperDialog.open) editorError(message);
+    else { renderAll(); showToast(message); }
+    return false;
+  }
 }
 
 async function loadData() {
   const response = await fetch(DATA_URL, { cache: "no-store" });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  publishedData = normalizePortfolio(await response.json());
-  const localDraft = localStorage.getItem(STORAGE_KEY);
-  if (localDraft) {
-    try {
-      const parsed = JSON.parse(localDraft);
-      if (isValidData(parsed) && Number(parsed.meta.version || 0) >= 6) {
-        const needsMigration = Number(parsed.meta.version || 0) < Number(publishedData.meta.version || 0);
-        if (needsMigration && !localStorage.getItem(MIGRATION_BACKUP_KEY)) {
-          localStorage.setItem(MIGRATION_BACKUP_KEY, localDraft);
-        }
-        data = normalizePortfolio(needsMigration ? mergePublishedFields(parsed, publishedData) : parsed);
-        if (needsMigration) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-        setDraftState(true);
-      } else {
-        localStorage.removeItem(STORAGE_KEY);
+  publishedSnapshot = await response.json();
+  publishedData = normalizePortfolio(publishedPortfolio(publishedSnapshot));
+  data = deepClone(publishedData);
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (!isValidData(parsed) || Number(parsed.meta.version || 0) < 6) throw new Error();
+      const upgrade = Number(parsed.meta.version) < Number(publishedData.meta.version);
+      const loaded = normalizePortfolio(upgrade ? mergePublishedFields(parsed, publishedData, publishedSnapshot) : parsed);
+      if (upgrade) {
+        if (!localStorage.getItem(MIGRATION_BACKUP_KEY)) localStorage.setItem(MIGRATION_BACKUP_KEY, raw);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
       }
-    } catch {
-      localStorage.removeItem(STORAGE_KEY);
+      savedDraft = upgrade ? JSON.stringify(loaded) : raw;
+      data = loaded;
+      setDraftState(true);
     }
+  } catch {
+    showToast("本机草稿无法读取，当前显示已发布版本");
   }
-  if (!data) data = deepClone(publishedData);
   if (!todoBoard) {
     todoBoard = initTodoBoard({
       root: document.querySelector("#dailyTodoBoard"),
@@ -516,12 +495,11 @@ function renderHero() {
   const paper = getFocusPaper();
   if (!paper) {
     els.focusPriority.textContent = "";
-    els.focusContent.innerHTML = `<div class="empty-state">尚无论文项目。进入 Manage Mode 后可以新增。</div>`;
+    els.focusContent.innerHTML = `<div class="empty-state">暂无在研项目</div>`;
     return;
   }
   const due = deadlineInfo(paper);
-  const waiting = waitingDays(paper);
-  const action = paper.nextAction || (waiting ? `Waiting for external decision · ${waiting} days` : "Set the next action in Manage Mode");
+  const action = cardActionText(paper);
   els.focusPriority.className = `focus-priority priority-${paper.priority}`;
   els.focusPriority.textContent = `${paper.pinned ? "Pinned · " : ""}${priorityNames[paper.priority]}`;
   els.focusContent.innerHTML = `
@@ -531,10 +509,8 @@ function renderHero() {
     </button>
     <p class="focus-status-line"><span class="status-dot ${statusTone(paper)}"></span>${escapeHTML(statusLabel(paper.focusStage, paper.statusCode))}${paper.currentVenue ? ` · ${escapeHTML(paper.currentVenue)}` : ""}</p>
     <div class="focus-action"><span>NEXT ACTION</span><strong>${escapeHTML(action)}</strong></div>
-    <div class="focus-deadline ${due.tone}">
-      <span>${escapeHTML(deadlineText(paper, true))}</span>
-      <strong>${paper.nextDue ? due.label : paper.priority === "high" ? "High priority" : ""}</strong>
-    </div>
+    ${paper.nextDue ? `<div class="focus-deadline ${due.tone}"><span>${escapeHTML(deadlineText(paper))}</span></div>` : ""}
+    <button type="button" class="edit-link" data-edit="${escapeHTML(paper.id)}" aria-label="编辑 ${escapeHTML(paper.shortCode)}">编辑</button>
     <div class="focus-progress">
       <div><span>REFERENCE PROGRESS</span><strong>${clamp(paper.progress, 0, 100)}%</strong></div>
       <div class="progress-track"><span class="progress-fill" style="width:${clamp(paper.progress, 0, 100)}%"></span></div>
@@ -545,48 +521,35 @@ function renderHero() {
 function pipelineBucket(paper) {
   if (paper.focusStage === "writing") return "writing";
   if (paper.focusStage === "publication" || paper.statusCode === "accepted") return "published";
+  if (paper.statusCode === "rejected") return "rejected";
   if (revisionStatuses.has(paper.statusCode)) return "revision";
   return "submitted";
 }
 
 function getPipelineBuckets() {
-  const buckets = { writing: [], submitted: [], revision: [], published: [] };
+  const buckets = { writing: [], submitted: [], revision: [], published: [], rejected: [] };
   data.papers.forEach((paper) => buckets[pipelineBucket(paper)].push(paper));
   return buckets;
 }
 
-function portfolioCounts() {
-  const buckets = getPipelineBuckets();
-  return {
-    submitted: buckets.submitted.length,
-    revision: buckets.revision.length,
-    published: buckets.published.length,
-    writing: buckets.writing.length
-  };
-}
+const pipelineCategories = [
+  ["writing", "撰写中", "Writing"], ["submitted", "投稿 / 审稿中", "Submitted"],
+  ["revision", "返修中", "Revision"], ["published", "已录用 / 已发表", "Publication"],
+  ["rejected", "拒稿", "Rejected"]
+];
 
 function renderOverview() {
-  const counts = portfolioCounts();
-  const metrics = [
-    ["撰写中", "WRITING", counts.writing, "writing"],
-    ["投稿 / 审稿中", "SUBMITTED", counts.submitted, "submitted"],
-    ["返修中", "REVISION", counts.revision, "revision"],
-    ["已录用 / 已发表", "PUBLICATION", counts.published, "published"]
-  ];
-  els.metrics.innerHTML = metrics.map(([label, english, value, tone]) => `
-    <button class="metric metric-${tone} ${selectedPipelineBucket === tone ? "active" : ""}" type="button" data-pipeline-bucket="${tone}" aria-expanded="${selectedPipelineBucket === tone}"><span>${label}</span><strong>${value}</strong><small>${english}</small></button>
-  `).join("");
-
-  const distribution = [
-    ["Writing", counts.writing, "writing"], ["Submitted", counts.submitted, "submitted"], ["Revision", counts.revision, "revision"], ["Publication", counts.published, "published"]
-  ];
-  const projectTotal = distribution.reduce((sum, [, value]) => sum + value, 0);
-  const distributionBase = projectTotal || 1;
+  const buckets = getPipelineBuckets();
+  const total = data.papers.length;
+  const control = key => `type="button" data-pipeline-bucket="${key}" aria-controls="overviewPipelineSelection" aria-expanded="${selectedPipelineBucket === key}"`;
+  els.metrics.innerHTML = pipelineCategories.map(([key, label, english]) => `
+    <button class="metric metric-${key} ${selectedPipelineBucket === key ? "active" : ""}" ${control(key)}>
+      <span>${label}</span><strong>${buckets[key].length}</strong><small lang="en">${english}</small>
+    </button>`).join("");
   els.pipelineDistribution.innerHTML = `
-    <div class="distribution-heading"><strong>Pipeline Distribution</strong><span>${projectTotal} projects</span></div>
-    <div class="distribution-bar">${distribution.map(([label, value, tone]) => `<button class="${tone} ${selectedPipelineBucket === tone ? "active" : ""}" style="width:${(value / distributionBase) * 100}%" type="button" data-pipeline-bucket="${tone}" aria-label="${label}: ${value} projects"></button>`).join("")}</div>
-    <div class="distribution-labels">${distribution.map(([label, value, tone]) => `<button class="${selectedPipelineBucket === tone ? "active" : ""}" type="button" data-pipeline-bucket="${tone}"><i class="${tone}"></i>${label}<strong>${value}</strong></button>`).join("")}</div>
-  `;
+    <div class="distribution-heading"><strong>Pipeline Distribution</strong><span>${total} projects</span></div>
+    <div class="distribution-bar">${pipelineCategories.filter(([key]) => buckets[key].length).map(([key, label]) =>
+      `<button class="${key}" style="width:${100 * buckets[key].length / total}%" ${control(key)} aria-label="${label} · ${buckets[key].length} 篇"></button>`).join("")}</div>`;
   renderPipelineSelection();
 }
 
@@ -608,7 +571,7 @@ function renderAttention() {
     .map((paper) => ({ paper, reason: attentionReason(paper) }))
     .slice(0, 4);
   if (!items.length) {
-    els.needsAttention.innerHTML = `<div class="attention-empty">当前没有逾期、临近截止或长期停滞的项目。</div>`;
+    els.needsAttention.innerHTML = `<div class="attention-empty">暂无关注项目</div>`;
     return;
   }
   els.needsAttention.innerHTML = items.map(({ paper, reason }) => `
@@ -623,7 +586,6 @@ function renderAttention() {
 
 function renderPipelineSelection() {
   const buckets = getPipelineBuckets();
-  const labels = { writing: ["Writing", "撰写阶段"], submitted: ["Submitted", "投稿 / 审稿阶段"], revision: ["Revision", "返修阶段"], published: ["Publication", "录用 / 发表阶段"] };
   const target = els.overviewPipelineSelection;
   const visible = Boolean(selectedPipelineBucket);
   target.hidden = !visible;
@@ -632,7 +594,7 @@ function renderPipelineSelection() {
     return;
   }
     const papers = buckets[selectedPipelineBucket] || [];
-    const [english, chinese] = labels[selectedPipelineBucket];
+    const [, chinese, english] = pipelineCategories.find(([key]) => key === selectedPipelineBucket);
     target.innerHTML = `
       <div class="pipeline-selection-heading">
         <div><span class="section-kicker">${english} PROJECTS</span><h3>${chinese} · ${papers.length} 篇</h3></div>
@@ -651,7 +613,19 @@ function renderPipelineSelection() {
 function togglePipelineSelection(bucket) {
   const closing = selectedPipelineBucket === bucket;
   selectedPipelineBucket = closing ? null : bucket;
-  renderOverview();
+  // Keep the original controls mounted so keyboard focus survives a toggle.
+  document.querySelectorAll("[data-pipeline-bucket]").forEach(button => {
+    const expanded = selectedPipelineBucket === button.dataset.pipelineBucket;
+    button.setAttribute("aria-expanded", String(expanded));
+    button.classList.toggle("active", expanded);
+  });
+  renderPipelineSelection();
+  if (!closing) {
+    els.overviewPipelineSelection.querySelector("button")?.focus({preventScroll:true});
+    els.overviewPipelineSelection.scrollIntoView({block:"nearest"});
+  } else {
+    els.metrics.querySelector(`[data-pipeline-bucket="${bucket}"]`)?.focus();
+  }
 }
 
 function getFilteredPapers() {
@@ -677,18 +651,18 @@ function cardActionText(paper) {
   return "Next action not set";
 }
 
-function deadlineText(paper, withHint = false) {
+function deadlineText(paper) {
   if (paper.nextDue) return `Due ${formatEnglishDate(paper.nextDue)} · ${deadlineInfo(paper).label}`;
   if (!paper.nextAction && waitingDays(paper)) return `Waiting ${waitingDays(paper)} days`;
-  return withHint && isManageMode ? "Deadline not set · 点击项目设置" : "Deadline not set";
+  return "";
 }
 
 function renderPaperList() {
   const papers = getFilteredPapers();
   const activeCount = data.papers.filter((paper) => !isPublicationPaper(paper)).length;
-  document.querySelector("#projectListHint").textContent = `${papers.length} / ${activeCount} projects · 已录用及已发表论文收录于 Publications；Sort 仅影响 Projects。${isManageMode && els.sortSelect.value === "custom" ? " 拖动卡片或使用 ↑ ↓ 保存自定义顺序。" : ""}`;
+  document.querySelector("#projectListHint").textContent = `${papers.length} / ${activeCount} projects`;
   if (!papers.length) {
-    els.paperList.innerHTML = `<div class="empty-state">没有找到匹配的论文项目。</div>`;
+    els.paperList.innerHTML = `<div class="empty-state">没有匹配项目 <button type="button" class="button" data-clear-filters>清除筛选</button></div>`;
     return;
   }
   els.paperList.innerHTML = papers.map(renderPaperCard).join("");
@@ -703,14 +677,13 @@ function renderPaperCard(paper) {
       <div class="paper-info">
         <div class="paper-topline">${sortable ? `<span class="drag-handle" draggable="true" title="拖动排序" aria-hidden="true">⠿</span>` : ""}<span class="paper-code">${escapeHTML(paper.shortCode)}</span><span class="status-badge ${statusTone(paper)}">${escapeHTML(statusLabel(paper.focusStage, paper.statusCode))}</span></div>
         <h3><button class="paper-title-button" type="button" data-open-paper-id="${escapeHTML(paper.id)}">${escapeHTML(paper.title)}</button></h3>
-        <p class="paper-stage">${escapeHTML(stageNames[paper.focusStage])}</p>
-        <p class="paper-venue">${escapeHTML(paper.currentVenue || "研究进行中")}</p>
+        ${paper.currentVenue ? `<p class="paper-venue">${escapeHTML(paper.currentVenue)}</p>` : ""}
         ${paper.milestones?.length ? `<p class="paper-milestone-quick">◷ ${escapeHTML(paper.milestones.length)} 个研究节点 · ${escapeHTML(paper.milestones.at(-1).label)}</p>` : ""}
       </div>
       <div class="paper-action">
         <span class="card-label">NEXT ACTION</span>
         <strong>${escapeHTML(cardActionText(paper))}</strong>
-        <p class="deadline ${due.tone}">${escapeHTML(deadlineText(paper, true))}</p>
+        ${paper.nextDue ? `<p class="deadline ${due.tone}">${escapeHTML(deadlineText(paper))}</p>` : ""}
       </div>
       <div class="paper-progress">
         <span class="card-label">REFERENCE PROGRESS</span>
@@ -722,7 +695,7 @@ function renderPaperCard(paper) {
         ${isManageMode ? `<label class="card-priority-label"><span>Priority</span><select data-priority-id="${escapeHTML(paper.id)}" aria-label="${escapeHTML(paper.shortCode)} Priority">${optionsHtml(priorityNames, paper.priority)}</select></label>` : `<span class="priority-label priority-${paper.priority}"><i></i>${priorityNames[paper.priority]}</span>`}
         <small>Updated ${formatEnglishDate(paper.updatedAt)}</small>
         <div class="card-buttons">
-          <button class="button ${isManageMode ? "button-primary" : ""}" type="button" data-open-paper-id="${escapeHTML(paper.id)}">${isManageMode ? "管理项目" : "查看项目"}</button>
+          <button class="button ${isManageMode ? "button-primary" : ""}" type="button" data-edit="${escapeHTML(paper.id)}" aria-label="编辑 ${escapeHTML(paper.shortCode)}">编辑</button>
           ${sortable ? `<div class="order-buttons"><button class="button" type="button" data-move-id="${escapeHTML(paper.id)}" data-move-direction="-1" aria-label="上移 ${escapeHTML(paper.shortCode)}">↑</button><button class="button" type="button" data-move-id="${escapeHTML(paper.id)}" data-move-direction="1" aria-label="下移 ${escapeHTML(paper.shortCode)}">↓</button></div>` : ""}
         </div>
       </div>
@@ -809,7 +782,7 @@ function renderPublicationArchive() {
 function renderOtherProjects() {
   const projects = Array.isArray(data.otherProjects) ? data.otherProjects.filter((project) => project.status !== "published") : [];
   if (!projects.length) {
-    els.otherProjectsList.innerHTML = `<div class="empty-state">当前没有进行中的合作项目；已发表合作论文已移至 Publications。</div>`;
+    els.otherProjectsList.innerHTML = `<div class="empty-state">暂无进行中的合作项目</div>`;
     return;
   }
   els.otherProjectsList.innerHTML = projects.map((project, index) => `
@@ -830,31 +803,37 @@ function renderOtherProjects() {
 
 function renderAllPapersList() {
   if (!data || !els.allPapersList) return;
-  els.allPapersModeHint.textContent = isManageMode ? "Manage Mode · 拖动排序" : "Reading Mode";
-  els.allPapersList.innerHTML = data.papers.map((paper, index) => `
-    <article class="all-paper-item ${isManageMode ? "is-sortable" : ""}" data-sort-paper-id="${escapeHTML(paper.id)}" draggable="${isManageMode}">
+  const query = els.allPapersSearch.value.trim();
+  const results = selectProjects(data.papers, { query, statusLabel });
+  const sortable = isManageMode && !query;
+  els.allPapersModeHint.textContent = `${results.length} / ${data.papers.length}`;
+  els.allPapersList.innerHTML = results.map((paper, index) => `
+    <article class="all-paper-item ${sortable ? "is-sortable" : ""}" data-sort-paper-id="${escapeHTML(paper.id)}" draggable="${sortable}">
       <span class="all-paper-index">${String(index + 1).padStart(2, "0")}</span>
-      ${isManageMode ? `<span class="drag-handle" draggable="true" title="拖动排序" aria-hidden="true">⠿</span>` : ""}
+      ${sortable ? `<span class="drag-handle" draggable="true" title="拖动排序" aria-hidden="true">⠿</span>` : ""}
       <button class="all-paper-open" type="button" data-all-paper-id="${escapeHTML(paper.id)}">
         <strong>${escapeHTML(paper.shortCode)}</strong>
         <span>${escapeHTML(paper.title)}</span>
       </button>
       <span class="status-badge ${statusTone(paper)}">${escapeHTML(statusLabel(paper.focusStage, paper.statusCode))}</span>
-      <span class="all-paper-arrow" aria-hidden="true">→</span>
+      <button type="button" class="button all-paper-edit" data-edit="${escapeHTML(paper.id)}" aria-label="编辑 ${escapeHTML(paper.shortCode)}">编辑</button>
     </article>
-  `).join("");
+  `).join("") || '<div class="empty-state">没有匹配论文</div>';
 }
 
 function openAllPapers() {
+  if (!data) return;
+  els.allPapersSearch.value = "";
   renderAllPapersList();
   showSingleDialog(els.allPapersDialog);
+  els.allPapersSearch.focus();
 }
 
 function reorderPapers(dragId, targetId, placeAfter = false) {
   if (!isManageMode || !dragId || !targetId || dragId === targetId) return;
   data.papers = moveProject(data.papers, dragId, targetId, placeAfter);
   draggedPaperId = null;
-  saveLocalDraft();
+  if (!saveLocalDraft()) return;
   renderAll();
   showToast("论文顺序已更新");
 }
@@ -891,7 +870,8 @@ function bindSortable(container, allowProjectSort = false) {
 
 function renderManageState() {
   document.body.classList.toggle("manage-mode", isManageMode);
-  els.toggleManageButton.textContent = isManageMode ? "Exit Manage" : "Manage";
+  els.toggleManageButton.textContent = isManageMode ? "退出" : "Manage";
+  els.toggleManageButton.setAttribute("aria-pressed", String(isManageMode));
   setDraftState(hasLocalDraft);
 }
 
@@ -918,7 +898,7 @@ function renderStatusTimeline(paper) {
 
 function renderResearchMilestones(paper) {
   if (!paper.milestones?.length) return "";
-  return `<section class="detail-section"><div class="milestone-section-title"><h3>研究里程碑</h3><span>以文件时间线为线索，可在 Manage Mode 校正</span></div>
+  return `<section class="detail-section"><div class="milestone-section-title"><h3>研究里程碑</h3><span></span></div>
     <div class="research-milestones">${paper.milestones.map((item, index) => `
       <div class="research-milestone">
         <span class="research-milestone-index">${String(index + 1).padStart(2, "0")}</span>
@@ -952,7 +932,7 @@ function renderSubmissionHistory(items) {
 
 function renderLinks(links) {
   if (!links?.length) return "";
-  return `<div class="paper-links">${links.map((item) => `<a href="${escapeHTML(item.url || item)}" target="_blank" rel="noreferrer">${escapeHTML(item.label || item.url || item)} ↗</a>`).join("")}</div>`;
+  return `<div class="paper-links">${links.filter(item => safeExternalUrl(item.url || item)).map((item) => `<a href="${safeExternalUrl(item.url || item)}" target="_blank" rel="noreferrer">${escapeHTML(item.label || item.url || item)} ↗</a>`).join("")}</div>`;
 }
 
 function renderPaperDetails(paper) {
@@ -960,11 +940,12 @@ function renderPaperDetails(paper) {
   return `
     ${isArchivedPaper(paper) && paper.publication ? `<section class="detail-section publication-detail"><span class="section-kicker">PUBLICATION RECORD</span><strong>${escapeHTML(paper.currentVenue)}</strong><p>${escapeHTML(paper.publication.citation || "")}</p>${paper.publication.doi ? `<small>DOI: ${escapeHTML(paper.publication.doi)}</small>` : ""}</section>` : ""}
     ${!isArchivedPaper(paper) ? `<section class="detail-section detail-action-panel">
-      <div><span class="card-label">NEXT ACTION</span><strong>${escapeHTML(cardActionText(paper))}</strong><p class="deadline ${due.tone}">${paper.nextDue ? `Due ${formatEnglishDate(paper.nextDue)} · ${due.label}` : "Deadline not set"}</p></div>
+      <div><span class="card-label">NEXT ACTION</span><strong>${escapeHTML(cardActionText(paper))}</strong>${paper.nextDue ? `<p class="deadline ${due.tone}">${escapeHTML(deadlineText(paper))}</p>` : ""}</div>
       <div><span class="card-label">REFERENCE PROGRESS</span><strong class="detail-progress-value">${clamp(paper.progress, 0, 100)}%</strong></div>
     </section>` : ""}
     <section class="detail-section"><div class="detail-grid">
       <div class="detail-row"><span>当前状态</span><strong>${escapeHTML(statusLabel(paper.focusStage, paper.statusCode))}</strong></div>
+      <div class="detail-row"><span>状态生效日</span><strong>${formatDate(paper.statusStartedAt)}</strong></div>
       <div class="detail-row"><span>Priority</span><strong>${escapeHTML(priorityNames[paper.priority])}${paper.pinned ? " · Pinned" : ""}</strong></div>
       <div class="detail-row"><span>Current Venue</span><strong>${escapeHTML(paper.currentVenue || "待补充")}</strong></div>
       <div class="detail-row"><span>作者</span><strong>${escapeHTML(paper.authors || "待补充")}</strong></div>
@@ -974,6 +955,7 @@ function renderPaperDetails(paper) {
     ${renderResearchMilestones(paper)}
     <section class="detail-section"><h3>撰写阶段追踪</h3>${renderStageTracker(paper, "writing")}</section>
     <section class="detail-section"><h3>投稿阶段追踪</h3>${renderStageTracker(paper, "submission")}</section>
+    ${paper.focusStage === "publication" ? `<section class="detail-section"><h3>发表阶段追踪</h3>${renderStageTracker(paper, "publication")}</section>` : ""}
     <section class="detail-section"><h3>阶段时间线</h3><div class="status-timeline">${renderStatusTimeline(paper)}</div></section>
     <section class="detail-section"><h3>投稿线程</h3><div class="history-list">${renderSubmissionHistory(paper.submissions || []) || `<div class="empty-state">暂无投稿线程</div>`}</div></section>
     ${(paper.notes || paper.links?.length || paper.tags?.length) ? `<section class="detail-section"><h3>Notes & Links</h3>${paper.tags?.length ? `<div class="tag-list">${paper.tags.map((tag) => `<span>${escapeHTML(tag)}</span>`).join("")}</div>` : ""}${paper.notes ? `<p class="detail-notes">${escapeHTML(paper.notes)}</p>` : ""}${renderLinks(paper.links)}</section>` : ""}
@@ -1002,7 +984,7 @@ function renderMilestoneEditRow(item = {}, index = -1) {
 
 function renderSubmissionRow(item = {}, index = -1) {
   const currentStatus = normalizeSubmissionStatus(item.status, "under_review");
-  const historicalAccepted = currentStatus === "accepted" ? `<option value="accepted" selected disabled>接收（历史记录）</option>` : "";
+  const historicalAccepted = currentStatus === "accepted" ? `<option value="accepted" selected disabled>已录用</option>` : "";
   return `<div class="editable-item submission-item" data-submission-index="${index}">
     <label><span>期刊 / 会议</span><input data-field="journal" value="${escapeHTML(item.journal || "")}" placeholder="Journal or conference" /></label>
     <label><span>当前状态</span><select data-field="status">${historicalAccepted}${statusOptionsHtml("submission", currentStatus)}</select></label>
@@ -1029,22 +1011,30 @@ function renderEditForm(paper) {
   const milestoneRows = (paper.milestones || []).map(renderMilestoneEditRow).join("");
   const submissionRows = (paper.submissions || []).map(renderSubmissionRow).join("");
   return `
-    <section class="detail-section daily-update"><h3>项目更新</h3>
+    <section class="detail-section daily-update" aria-label="项目更新">
+      <div class="quick-status" role="group" aria-label="常用状态">
+        ${[["submitted","已投稿"],["under_review","外审"],["revision_resubmitted","已修回"],["rejected","拒稿"],["forthcoming","录用"]].map(([code,label]) =>
+          `<button type="button" data-quick-status="${code}" aria-pressed="${paper.statusCode === code}">${label}</button>`).join("")}
+      </div>
       <div class="status-editor" id="statusEditor" data-original-stage="${escapeHTML(paper.focusStage)}" data-original-status="${escapeHTML(paper.statusCode)}" data-original-started-at="${escapeHTML(paper.statusStartedAt)}">
-        <label class="form-field"><span>Current Stage</span><select name="focusStage" autofocus>${optionsHtml(stageNames, paper.focusStage)}</select></label>
-        <label class="form-field"><span>Current Status</span><select name="statusCode">${statusOptionsHtml(paper.focusStage, paper.statusCode)}</select></label>
-        <label class="form-field full"><span>Next Action</span><textarea name="nextAction" placeholder="What should happen next?" aria-describedby="actionRecommendationText">${escapeHTML(paper.nextAction)}</textarea></label>
-        <div class="action-recommendation full" id="actionRecommendation" aria-live="polite"><p id="actionRecommendationText"></p><div><button class="button" id="applyActionButton" type="button">应用推荐</button><button class="button" id="keepActionButton" type="button">保留原内容</button></div></div>
-        <label class="form-field"><span>Deadline / 截止日期</span><input name="nextDue" type="date" value="${escapeHTML(paper.nextDue)}" /><small>不自动设置日期；留空表示没有期限。</small></label>
-        <label class="form-field"><span>Priority</span><select name="priority">${optionsHtml(priorityNames, paper.priority)}</select></label>
-        <label class="form-field full"><span>Current Venue</span><input name="currentVenue" value="${escapeHTML(paper.currentVenue || "")}" /></label>
-        <label class="form-field full"><span>Reference Progress (%)</span><div class="progress-input-row"><input name="progressRange" aria-label="Reference Progress slider" type="range" min="0" max="100" value="${clamp(paper.progress, 0, 100)}" /><input name="progress" aria-label="Reference Progress percent" type="number" min="0" max="100" value="${clamp(paper.progress, 0, 100)}" /></div></label>
-        <label class="form-field"><span id="statusDateLabel">Current Status Start</span><input name="statusEffectiveAt" type="date" value="${escapeHTML(paper.statusStartedAt)}" max="${todayISO()}" required /></label>
-        <p class="status-change-hint" id="statusChangeHint">状态变化后，所选日期会结束上一状态并开始新状态。</p>
+        <label class="form-field"><span>阶段</span><select name="focusStage" ${isCreatingPaper ? "" : "autofocus"}>${optionsHtml(stageNames, paper.focusStage)}</select></label>
+        <label class="form-field"><span>状态</span><select name="statusCode">${statusOptionsHtml(paper.focusStage, paper.statusCode)}</select></label>
+        <label class="form-field venue-field"><span>期刊 / 会议</span><input name="currentVenue" value="${escapeHTML(paper.currentVenue || "")}" list="knownVenues" /></label>
+        <datalist id="knownVenues">${[...new Set(data.papers.map(p => p.currentVenue).filter(Boolean))].map(venue => `<option value="${escapeHTML(venue)}"></option>`).join("")}</datalist>
+        <label class="form-field effective-field"><span id="statusDateLabel">状态开始日</span><input name="statusEffectiveAt" type="date" value="${escapeHTML(paper.statusStartedAt)}" max="${todayISO()}" required /></label>
+        <label class="form-field full"><span>下一步行动</span><textarea name="nextAction" rows="2">${escapeHTML(paper.nextAction)}</textarea></label>
+        <div class="action-recommendation full" id="actionRecommendation" hidden>
+          <p id="actionRecommendationText" aria-live="polite"></p>
+          <button class="button" id="applyActionButton" type="button">应用推荐</button>
+          <button class="button" id="keepActionButton" type="button">保留原内容</button>
+        </div>
+        <label class="form-field"><span>截止日期</span><input name="nextDue" type="date" value="${escapeHTML(paper.nextDue)}" /></label>
+        <label class="form-field"><span>优先级</span><select name="priority">${optionsHtml(priorityNames, paper.priority)}</select></label>
+        <div class="form-field full"><span>参考进度 (%)</span><div class="progress-input-row"><input name="progressRange" aria-label="调整参考进度" type="range" min="0" max="100" value="${clamp(paper.progress, 0, 100)}" /><input name="progress" aria-label="参考进度百分比" type="number" min="0" max="100" value="${clamp(paper.progress, 0, 100)}" /></div></div>
       </div>
     </section>
     <details class="panel-disclosure" ${isCreatingPaper ? "open" : ""}><summary>Paper Information · 标题、作者与资料</summary><div class="form-grid">
-      <label class="form-field full"><span>Paper Title</span><textarea name="title" required>${escapeHTML(paper.title)}</textarea></label>
+      <label class="form-field full"><span>Paper Title</span><textarea name="title" required ${isCreatingPaper ? "autofocus" : ""}>${escapeHTML(paper.title)}</textarea></label>
       <label class="form-field full"><span>Authors · 用分号分隔</span><input name="authors" value="${escapeHTML(paper.authors || "")}" /></label>
       <label class="form-field"><span>Short Code · 最多 50 字符</span><input name="shortCode" maxlength="50" required value="${escapeHTML(paper.shortCode)}" /></label>
       <label class="form-field"><span>Start Date</span><input name="startedAt" type="date" value="${escapeHTML(paper.startedAt || "")}" required /></label>
@@ -1059,13 +1049,12 @@ function renderEditForm(paper) {
       <label class="form-field full"><span>正式引用信息（卷、期、页码）</span><input name="publicationCitation" value="${escapeHTML(paper.publication?.citation || "")}" placeholder="期刊名称, 卷(期): 页码 (年份)" /></label>
       <label class="form-field full"><span>期刊 / DOI 页面 URL</span><input name="publicationUrl" type="url" value="${escapeHTML(paper.publication?.url || "")}" placeholder="https://doi.org/..." /></label>
     </div></details>
-    <details class="panel-disclosure" ${paper.milestones?.length ? "open" : ""}><summary>Research Milestones · 研究里程碑 (${paper.milestones?.length || 0})</summary>
-      <p class="field-help">独立于投稿状态历史，可记录项目启动、数据处理、初稿形成、修订等事件。根据截图填写的日期请按实际情况确认。</p>
+    <details class="panel-disclosure"><summary>Research Milestones · 研究里程碑 (${paper.milestones?.length || 0})</summary>
       <div class="editable-history" id="milestoneRows">${milestoneRows}</div>
       <button class="add-row-button" id="addMilestoneButton" type="button">＋ 添加研究里程碑</button>
     </details>
-    <details class="panel-disclosure"><summary>Status Timeline · 状态历史 (${paper.statusTimeline.length})</summary><p class="field-help">状态切换会自动归档；校正日期或删除错误记录后，保存时检查时间顺序。</p><div class="status-timeline">${renderStatusTimeline(paper)}</div><div class="editable-history" id="statusTimelineRows">${timelineRows || `<div class="empty-state timeline-empty">首次切换状态后将生成历史记录。</div>`}</div></details>
-    <details class="panel-disclosure"><summary>Submission Threads · 投稿线程 (${paper.submissions.length})</summary><div class="editable-history" id="submissionRows">${submissionRows}</div><button class="add-row-button" id="addSubmissionButton" type="button">＋ Add Submission Thread</button></details>
+    <details class="panel-disclosure"><summary>Status Timeline · 状态历史 (${paper.statusTimeline.length})</summary><div class="editable-history" id="statusTimelineRows">${timelineRows || `<div class="empty-state timeline-empty">暂无历史记录</div>`}</div></details>
+    <details class="panel-disclosure"><summary>Submission Threads · 投稿线程 (${paper.submissions.length})</summary><div class="editable-history" id="submissionRows">${submissionRows}</div><button class="add-row-button" id="addSubmissionButton" type="button">＋ 新增投稿</button></details>
     <details class="panel-disclosure"><summary>Advanced Settings · 显示与管理</summary><div class="advanced-options">
       <label class="check-field"><input name="pinned" type="checkbox" ${paper.pinned ? "checked" : ""} /><span>Pin as Current Focus</span></label>
       <label class="check-field"><input name="showInAttention" type="checkbox" ${paper.showInAttention !== false ? "checked" : ""} /><span>Show in Needs Attention</span></label>
@@ -1079,8 +1068,10 @@ function closeDialogs() {
 }
 
 function showSingleDialog(dialog) {
-  closeDialogs();
-  dialog.showModal();
+  if (!dialog.open) {
+    closeDialogs();
+    dialog.showModal();
+  }
   const body = dialog.querySelector(".dialog-body");
   if (body) body.scrollTop = 0;
 }
@@ -1100,8 +1091,13 @@ function showActionRecommendation(applied) {
   const editor = els.dialogBody.querySelector("#statusEditor");
   if (!editor) return;
   const suggestion = recommendNextAction(editor.querySelector("[name='focusStage']").value, editor.querySelector("[name='statusCode']").value);
-  editor.querySelector("#actionRecommendationText").textContent = `${applied ? "已自动填入，可继续编辑" : "已保留当前内容"} · 推荐：${suggestion || "暂无规则"}`;
-  editor.querySelector("#applyActionButton").disabled = !suggestion;
+  const value = editor.querySelector("[name=nextAction]").value;
+  const matches = suggestion === value;
+  const undo = applied && matches && lastRecommendationValue && value !== lastRecommendationValue;
+  editor.querySelector("#actionRecommendation").hidden = !suggestion || (matches && !undo);
+  editor.querySelector("#actionRecommendationText").textContent = matches ? "" : suggestion;
+  editor.querySelector("#applyActionButton").hidden = matches;
+  editor.querySelector("#keepActionButton").textContent = undo ? "撤销推荐" : "保留原内容";
 }
 
 function updateActionRecommendation() {
@@ -1124,33 +1120,71 @@ function applyActionRecommendation() {
   showActionRecommendation(true);
 }
 
-function openPaper(paperId) {
+function editorError(message, field) {
+  els.editorError.textContent = message;
+  els.editorError.hidden = false;
+  if (field) {
+    const section = field.closest("details");
+    if (section) section.open = true;
+    field.focus();
+  }
+}
+
+function requestClosePaper() {
+  if (!editorDirty || window.confirm("放弃本次未保存的修改？")) els.paperDialog.close();
+}
+
+function rememberOpener() {
+  const opener = document.activeElement;
+  const attr = ["data-focus-open","data-archive-open","data-attention-id","data-pipeline-paper-id","data-edit","data-open-paper-id"].find(name => opener?.hasAttribute(name));
+  const area = opener?.closest("[id]")?.id;
+  returnTarget = attr ? `#${CSS.escape(area || "paperList")} [${attr}="${CSS.escape(opener.getAttribute(attr))}"]` : opener?.id ? `#${CSS.escape(opener.id)}` : null;
+}
+
+function openPaper(paperId, edit = false) {
   const paper = data.papers.find((item) => item.id === paperId);
   if (!paper) return;
+  if (!els.paperDialog.open) {
+    searchOrigin = els.allPapersDialog.open;
+    rememberOpener();
+  }
+  editorDirty = threadEdits = false;
+  els.editorError.hidden = true;
+  if (edit && !isManageMode) {
+    isManageMode = true;
+    renderAll();
+  }
   activePaperId = paper.id;
   isCreatingPaper = false;
   newPaperDraft = null;
   const editing = isManageMode;
-  els.dialogKicker.textContent = editing ? `${paper.shortCode} · MANAGE PROJECT` : `${paper.shortCode} · PAPER DETAILS`;
+  els.dialogKicker.textContent = paper.shortCode;
   els.dialogTitle.textContent = paper.title;
-  els.dialogHint.textContent = editing ? "保存到当前设备草稿 · Publish 后才会公开" : "阅读模式";
+  els.dialogHint.textContent = editing ? "本机草稿" : "";
+  els.editPaperButton.hidden = editing;
   els.savePaperButton.hidden = !editing;
   els.dialogBody.innerHTML = editing ? renderEditForm(paper) : renderPaperDetails(paper);
-  if (isManageMode) initializeActionRecommendation(paper);
+  if (editing) initializeActionRecommendation(paper);
   showSingleDialog(els.paperDialog);
+  if (editing) els.paperForm.elements.focusStage.focus({preventScroll:true});
 }
 
 function openNewPaper() {
   if (!isManageMode) return;
+  rememberOpener();
+  editorDirty = threadEdits = searchOrigin = false;
+  els.editorError.hidden = true;
+  els.editPaperButton.hidden = true;
   const paper = createBlankPaper();
   isCreatingPaper = true;
   newPaperDraft = paper;
   activePaperId = paper.id;
   els.dialogKicker.textContent = "NEW PAPER";
   els.dialogTitle.textContent = "新增论文项目";
-  els.dialogHint.textContent = "创建后保存为当前设备草稿，再通过 Publish 正式发布";
+  els.dialogHint.textContent = "本机草稿";
   els.savePaperButton.hidden = false;
   els.dialogBody.innerHTML = renderEditForm(paper);
+  els.dialogBody.prepend(els.dialogBody.querySelector("details"));
   initializeActionRecommendation(paper);
   showSingleDialog(els.paperDialog);
 }
@@ -1200,20 +1234,20 @@ function updateFullStatusUI(resetDate = false) {
   const status = editor.querySelector("[name='statusCode']").value;
   const changed = stage !== editor.dataset.originalStage || status !== editor.dataset.originalStatus;
   const dateInput = editor.querySelector("[name='statusEffectiveAt']");
-  if (resetDate) dateInput.value = changed ? todayISO() : editor.dataset.originalStartedAt;
-  editor.querySelector("#statusDateLabel").textContent = changed ? "New Status Effective Date" : "Current Status Start";
-  editor.querySelector("#statusChangeHint").textContent = changed
-    ? `保存后将结束“${statusLabel(editor.dataset.originalStage, editor.dataset.originalStatus)}”，并从所选日期开始“${statusLabel(stage, status)}”。`
-    : "状态未切换；修改日期将校正当前状态的开始日。";
+  if (resetDate && !dateInput.dataset.edited) dateInput.value = changed ? todayISO() : editor.dataset.originalStartedAt;
+  editor.querySelector("#statusDateLabel").textContent = changed ? "生效日期" : "状态开始日";
+  els.dialogBody.querySelectorAll("[data-quick-status]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.quickStatus === status));
+  });
 }
 
-function handleFullStageChange() {
+function handleFullStageChange(quickStatus) {
   const editor = els.dialogBody.querySelector("#statusEditor");
   if (!editor) return;
   const stageSelect = editor.querySelector("[name='focusStage']");
   const statusSelect = editor.querySelector("[name='statusCode']");
   const selected = stageSelect.value === editor.dataset.originalStage ? editor.dataset.originalStatus : defaultStatusForStage(stageSelect.value);
-  statusSelect.innerHTML = statusOptionsHtml(stageSelect.value, selected);
+  statusSelect.innerHTML = statusOptionsHtml(stageSelect.value, quickStatus || selected);
   updateFullStatusUI(true);
   updateActionRecommendation();
 }
@@ -1226,8 +1260,8 @@ function saveFullPaper(event) {
   const form = new FormData(els.paperForm);
   const title = form.get("title").trim();
   const shortCode = form.get("shortCode").trim();
-  if (!title || !shortCode) return showToast("请填写论文标题和简称");
-  if (data.papers.some((item) => item.id !== paper.id && item.shortCode.trim().toLocaleLowerCase() === shortCode.toLocaleLowerCase())) return showToast("论文简称不能重复");
+  if (!title || !shortCode) return editorError("请填写论文标题和简称", els.paperForm.elements[!title ? "title" : "shortCode"]);
+  if (data.papers.some((item) => item.id !== paper.id && item.shortCode.trim().toLocaleLowerCase() === shortCode.toLocaleLowerCase())) return editorError("论文简称不能重复", els.paperForm.elements.shortCode);
 
   const previousStage = paper.focusStage;
   const previousStatus = paper.statusCode;
@@ -1236,18 +1270,25 @@ function saveFullPaper(event) {
   const effectiveAt = form.get("statusEffectiveAt") || todayISO();
   const changed = !isCreatingPaper && (previousStage !== nextStage || previousStatus !== nextStatus);
   let transition;
-  let milestones;
+  let milestones, submissions;
+  const venue = form.get("currentVenue").trim();
   try {
     transition = buildStatusTransition({
       timeline: collectStatusTimeline(), previousStage, previousStatus, previousStartedAt: paper.statusStartedAt,
       nextStage, nextStatus, effectiveAt, previousLabel: statusLabel(previousStage, previousStatus),
       projectStartedAt: form.get("startedAt"), today: todayISO(), archivePrevious: !isCreatingPaper
     });
-    for (const thread of collectSubmissionRows()) {
+    submissions = syncSubmissionThreads(paper, collectSubmissionRows(), {
+      stage: nextStage, status: nextStatus, date: effectiveAt, venue, edited: threadEdits
+    });
+    for (const thread of submissions) {
       if (thread.statusEndedAt && (!thread.statusStartedAt || thread.statusEndedAt < thread.statusStartedAt)) throw new Error("投稿线程结束日不能早于开始日");
     }
     milestones = collectMilestones();
-  } catch (error) { return showToast(error.message); }
+  } catch (error) {
+    const field = error.message.includes("投稿线程") ? "#submissionRows input" : error.message.includes("里程碑") ? "#milestoneRows input" : "[name=statusEffectiveAt]";
+    return editorError(error.message, els.dialogBody.querySelector(field));
+  }
 
   paper.title = title;
   paper.shortCode = shortCode;
@@ -1255,7 +1296,8 @@ function saveFullPaper(event) {
   paper.startedAt = form.get("startedAt");
   paper.startDateEstimated = Boolean(paper.startDateEstimated && form.get("startDateConfirmed") !== "on");
   paper.milestones = milestones;
-  paper.currentVenue = form.get("currentVenue").trim();
+  if (changed || paper.currentVenue !== venue) paper.venueSummary = [venue, statusLabel(nextStage, nextStatus)].filter(Boolean).join(" · ");
+  paper.currentVenue = venue;
   paper.notes = form.get("notes").trim();
   paper.tags = form.get("tags").split(",").map((tag) => tag.trim()).filter(Boolean);
   paper.links = parseLinks(form.get("links"));
@@ -1280,11 +1322,13 @@ function saveFullPaper(event) {
   paper.nextDue = form.get("nextDue");
   paper.pinned = form.get("pinned") === "on";
   paper.showInAttention = form.get("showInAttention") === "on";
-  paper.submissions = collectSubmissionRows();
+  paper.submissions = submissions;
+  if (nextStage !== "writing" && (changed || isCreatingPaper)) paper.writing.forEach(step => step.status = "done");
   paper.lastActionAt = todayISO();
   paper.updatedAt = new Date().toISOString();
   if (isCreatingPaper) data.papers.push(paper);
-  saveLocalDraft();
+  if (!saveLocalDraft()) return;
+  editorDirty = false;
   renderAll();
   els.paperDialog.close();
   showToast(isCreatingPaper ? "新论文项目已创建" : changed ? "项目已保存，上一状态已归档" : "项目更新已保存到本机草稿");
@@ -1297,7 +1341,7 @@ function deleteActivePaper() {
   const paper = data.papers.find((item) => item.id === activePaperId);
   if (!paper || !window.confirm(`确定删除“${paper.title}”吗？发布前可通过恢复已发布版本撤销。`)) return;
   data.papers = data.papers.filter((item) => item.id !== activePaperId);
-  saveLocalDraft();
+  if (!saveLocalDraft()) return;
   renderAll();
   els.paperDialog.close();
   showToast("论文项目已从本机草稿删除");
@@ -1339,7 +1383,7 @@ function saveViewOptions(event) {
     const paper = data.papers.find((item) => item.id === input.dataset.attentionPaperId);
     if (paper) paper.showInAttention = input.checked;
   });
-  saveLocalDraft();
+  if (!saveLocalDraft()) return;
   renderAll();
   els.codesDialog.close();
   showToast("项目显示设置已保存");
@@ -1364,8 +1408,8 @@ async function importData(file) {
     const parsed = JSON.parse(await file.text());
     if (!isValidData(parsed)) throw new Error("数据结构不完整");
     data = normalizePortfolio(Number(parsed.meta.version || 0) < publishedData.meta.version
-      ? mergePublishedFields(parsed, publishedData) : parsed);
-    saveLocalDraft();
+      ? mergePublishedFields(parsed, publishedData, publishedSnapshot) : parsed);
+    if (!saveLocalDraft()) return;
     renderAll();
     els.toolsDialog.close();
     showToast("数据已导入为本机草稿");
@@ -1393,18 +1437,24 @@ async function copyCurrentData() {
     textarea.value = text;
     textarea.style.position = "fixed";
     textarea.style.opacity = "0";
-    document.body.appendChild(textarea);
+    els.publishDialog.appendChild(textarea);
     textarea.select();
-    document.execCommand("copy");
+    let copied = false;
+    try { copied = document.execCommand("copy"); } catch { /* Clipboard unavailable */ }
     textarea.remove();
+    if (!copied) { showToast("复制失败，请导出 JSON"); return false; }
   }
-  showToast("当前数据已复制，可粘贴到 GitHub 编辑页");
+  showToast("数据已复制");
+  return true;
 }
 
 function resetDraft() {
   if (!isManageMode) return;
   if (!window.confirm("确定清除当前设备草稿并恢复 GitHub 已发布版本吗？")) return;
-  localStorage.removeItem(STORAGE_KEY);
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    savedDraft = null;
+  } catch { return showToast("无法清除本机草稿"); }
   data = deepClone(publishedData);
   setDraftState(false);
   renderAll();
@@ -1415,19 +1465,46 @@ function resetDraft() {
 function handleDialogClick(event) {
   const remove = event.target.closest(".remove-item");
   if (!isManageMode) return;
-  if (event.target.closest("#applyActionButton")) return applyActionRecommendation();
+  const quick = event.target.closest("[data-quick-status]");
+  if (quick) {
+    const code = quick.dataset.quickStatus;
+    if (els.paperForm.elements.statusCode.value === code) return;
+    els.paperForm.elements.focusStage.value = code === "forthcoming" ? "publication" : "submission";
+    handleFullStageChange(code);
+    editorDirty = true;
+    els.editorError.hidden = true;
+    return;
+  }
+  if (event.target.closest("#applyActionButton")) { editorDirty = true; return applyActionRecommendation(); }
   if (event.target.closest("#deletePaperButton")) return deleteActivePaper();
-  if (event.target.closest("#keepActionButton")) { if (actionAutoValue) els.dialogBody.querySelector("[name=nextAction]").value = lastRecommendationValue; actionAutoValue = ""; showActionRecommendation(false); return; }
-  if (remove) return remove.closest(".editable-item")?.remove();
-  if (event.target.closest("#addSubmissionButton")) addSubmissionRow();
-  if (event.target.closest("#addMilestoneButton")) addMilestoneRow();
+  if (event.target.closest("#keepActionButton")) {
+    if (actionAutoValue) {
+      els.paperForm.elements.nextAction.value = lastRecommendationValue;
+      actionAutoValue = "";
+      editorDirty = true;
+    }
+    els.dialogBody.querySelector("#actionRecommendation").hidden = true;
+    els.paperForm.elements.nextAction.focus();
+    return;
+  }
+  const addSubmission = event.target.closest("#addSubmissionButton");
+  const addMilestone = event.target.closest("#addMilestoneButton");
+  if (remove || addSubmission || addMilestone) editorDirty = true;
+  if (addSubmission || remove?.closest("#submissionRows")) threadEdits = true;
+  if (remove) {
+    const item = remove.closest(".editable-item");
+    const next = item.nextElementSibling?.querySelector("input") || item.previousElementSibling?.querySelector("input") || item.closest("details").querySelector("summary");
+    item.remove();
+    next.focus();
+  }
+  if (addSubmission) { addSubmissionRow(); els.dialogBody.querySelector("#submissionRows > :last-child input")?.focus(); }
+  if (addMilestone) { addMilestoneRow(); els.dialogBody.querySelector("#milestoneRows > :last-child input")?.focus(); }
 }
 
 function handlePipelineClick(event) {
   const close = event.target.closest("[data-close-pipeline-selection]");
   if (close) {
-    selectedPipelineBucket = null;
-    renderOverview();
+    togglePipelineSelection(selectedPipelineBucket);
     return;
   }
   const paperTarget = event.target.closest("[data-pipeline-paper-id]");
@@ -1441,6 +1518,7 @@ function handlePipelineClick(event) {
 
 function bindEvents() {
   els.toggleManageButton.addEventListener("click", () => {
+    if (!data) return;
     closeDialogs();
     isManageMode = !isManageMode;
     renderAll();
@@ -1464,6 +1542,7 @@ function bindEvents() {
     if (!target) return;
     publicationFilter = target.dataset.archiveFilter;
     renderPublicationArchive();
+    els.publicationFilters.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
   });
   els.publicationArchive.addEventListener("click", async (event) => {
     const open = event.target.closest("[data-archive-open]");
@@ -1486,6 +1565,14 @@ function bindEvents() {
     if (target) openPaper(target.dataset.attentionId);
   });
   els.paperList.addEventListener("click", (event) => {
+    if (event.target.closest("[data-clear-filters]")) {
+      els.searchInput.value = "";
+      els.stageFilter.value = "all";
+      renderPaperList();
+      els.searchInput.focus();
+      return;
+    }
+    if (event.target.closest("[data-edit]")) return;
     const move = event.target.closest("[data-move-id]");
     if (move && isManageMode && els.sortSelect.value === "custom") {
       const visible = getFilteredPapers();
@@ -1505,16 +1592,24 @@ function bindEvents() {
   els.allPapersList.addEventListener("click", (event) => {
     const target = event.target.closest("[data-all-paper-id]");
     if (!target) return;
-    els.allPapersDialog.close();
     openPaper(target.dataset.allPaperId);
   });
   bindSortable(els.paperList, true);
   bindSortable(els.allPapersList);
   els.paperForm.addEventListener("submit", saveFullPaper);
+  els.paperDialog.addEventListener("cancel", event => { event.preventDefault(); requestClosePaper(); });
   els.paperDialog.addEventListener("close", () => {
+    editorDirty = false;
     if (document.querySelector("dialog[open]")) return;
-    const opener = els.paperList.querySelector(`[data-open-paper-id="${CSS.escape(activePaperId || "")}"]`);
-    (opener || els.toggleManageButton).focus({ preventScroll: true });
+    if (searchOrigin) {
+      searchOrigin = false;
+      showSingleDialog(els.allPapersDialog);
+      (els.allPapersList.querySelector(`[data-all-paper-id="${CSS.escape(activePaperId)}"]`) || els.allPapersSearch).focus();
+      return;
+    }
+    const opener = returnTarget && document.querySelector(returnTarget);
+    const fallback = els.paperList.querySelector(`[data-open-paper-id="${CSS.escape(activePaperId || "")}"]`);
+    (opener || fallback || els.openAllPapersButton).focus({preventScroll:true});
   });
   els.paperForm.addEventListener("invalid", event => {
     const disclosure = event.target.closest("details");
@@ -1522,7 +1617,7 @@ function bindEvents() {
   }, true);
   els.codesForm.addEventListener("submit", saveViewOptions);
   els.dialogBody.addEventListener("click", handleDialogClick);
-  els.paperForm.querySelectorAll("[data-close-paper]").forEach(button => button.addEventListener("click", () => els.paperDialog.close()));
+  els.paperForm.querySelectorAll("[data-close-paper]").forEach(button => button.addEventListener("click", requestClosePaper));
   els.paperList.addEventListener("change", (event) => {
     const id = event.target.dataset.priorityId;
     if (!isManageMode || !id || !priorityNames[event.target.value]) return;
@@ -1531,12 +1626,16 @@ function bindEvents() {
     paper.priority = event.target.value;
     paper.lastActionAt = todayISO();
     paper.updatedAt = new Date().toISOString();
-    saveLocalDraft();
+    if (!saveLocalDraft()) return;
     renderAll();
     els.paperList.querySelector(`[data-priority-id="${CSS.escape(id)}"]`)?.focus();
     showToast("优先级已保存到本机草稿");
   });
   els.dialogBody.addEventListener("input", (event) => {
+    editorDirty = true;
+    els.editorError.hidden = true;
+    if (event.target.closest("#submissionRows")) threadEdits = true;
+    if (event.target.name === "statusEffectiveAt") event.target.dataset.edited = "true";
     if (event.target.name === "focusStage") handleFullStageChange();
     if (event.target.name === "statusCode") { updateFullStatusUI(true); updateActionRecommendation(); }
     if (event.target.name === "nextAction") { actionAutoValue = ""; showActionRecommendation(false); }
@@ -1550,9 +1649,55 @@ function bindEvents() {
   els.resetButton.addEventListener("click", resetDraft);
   els.closePublishButton.addEventListener("click", () => els.publishDialog.close());
   els.copyDataButton.addEventListener("click", copyCurrentData);
-  els.draftPublishButton.addEventListener("click", openPublishDialog);
+  els.githubEditLink.addEventListener("click", async event => {
+    event.preventDefault();
+    if (await copyCurrentData()) {
+      const tab = window.open(REPO_EDIT_URL, "_blank");
+      if (tab) tab.opener = null;
+      else location.assign(REPO_EDIT_URL);
+    }
+  });
+  els.editPaperButton.addEventListener("click", () => openPaper(activePaperId, true));
+  document.addEventListener("click", event => {
+    const edit = event.target.closest("[data-edit]");
+    if (edit) openPaper(edit.dataset.edit, true);
+  });
+  els.allPapersSearch.addEventListener("input", renderAllPapersList);
+  els.allPapersSearch.addEventListener("keydown", event => {
+    if (event.isComposing) return;
+    if (event.key === "Enter") els.allPapersList.querySelector("[data-all-paper-id]")?.click();
+    if (event.key === "ArrowDown") { event.preventDefault(); els.allPapersList.querySelector("[data-all-paper-id]")?.focus(); }
+  });
+  const setNav = expanded => {
+    els.mainNav.classList.toggle("expanded", expanded);
+    els.navToggle.setAttribute("aria-expanded", String(expanded));
+  };
+  els.navToggle.addEventListener("click", () => setNav(!els.mainNav.classList.contains("expanded")));
+  document.addEventListener("click", event => { if (!els.navToggle.contains(event.target)) setNav(false); });
+  document.addEventListener("focusin", event => {
+    if (!els.mainNav.contains(event.target) && event.target !== els.navToggle) setNav(false);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.isComposing) return;
+    if (event.key === "Escape" && els.mainNav.classList.contains("expanded")) {
+      setNav(false);
+      els.navToggle.focus();
+    }
+    if (!data || !(event.ctrlKey || event.metaKey)) return;
+    if (event.key.toLowerCase() === "k" && !document.querySelector("dialog[open]")) {
+      event.preventDefault();
+      openAllPapers();
+    }
+    if (event.key === "Enter" && isManageMode && els.paperDialog.open) {
+      event.preventDefault();
+      els.paperForm.requestSubmit(els.savePaperButton);
+    }
+  });
+  window.addEventListener("beforeunload", event => {
+    if (els.paperDialog.open && editorDirty) { event.preventDefault(); event.returnValue = true; }
+  });
   [els.paperDialog, els.codesDialog, els.toolsDialog, els.publishDialog, els.allPapersDialog].forEach((dialog) => dialog.addEventListener("click", (event) => {
-    if (event.target === dialog) dialog.close();
+    if (event.target === dialog) dialog === els.paperDialog ? requestClosePaper() : dialog.close();
   }));
 }
 
