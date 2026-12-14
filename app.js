@@ -766,13 +766,20 @@ function renderPublicationArchive() {
       <div class="publication-year-heading"><h3>${year || "年份待补充"}</h3><span>${entries.length} papers</span></div>
       <div class="publication-grid">${entries.map((item) => {
         const url = safeExternalUrl(item.url);
+        const venue = (item.venue || "").trim();
+        const detail = venue && item.citation.startsWith(venue)
+          ? item.citation.slice(venue.length).replace(/^\s*[·,，.:：]?\s*/, "") : item.citation;
+        const history = item.role === "lead"
+          ? `<button type="button" data-archive-open="${escapeHTML(item.id)}">研究历程</button>` : "";
+        const edit = item.role === "lead"
+          ? `<button type="button" data-edit="${escapeHTML(item.id)}" aria-label="编辑 ${escapeHTML(item.title)}">编辑</button>` : "";
         const articleLink = url ? `<a class="publication-link" href="${url}" target="_blank" rel="noopener noreferrer">${item.doi ? "查看 DOI / 原文" : "期刊页面"} <span aria-hidden="true">↗</span></a>` : "";
         return `<article class="publication-card">
           <div class="publication-card-top"><span class="publication-role ${item.role}">${item.role === "lead" ? "主导研究" : "合作研究"}</span><span class="publication-card-year">${year || "—"}${item.forthcoming ? " · 已录用" : item.onlineFirst ? " · Online First" : ""}</span></div>
           <h4>${escapeHTML(item.title)}</h4>
           <p class="publication-authors">${escapeHTML(item.authors)}</p>
-          <div class="publication-bibliography"><strong>${escapeHTML(item.venue || "期刊待补充")}</strong><span>${escapeHTML(item.citation)}</span>${item.doi ? `<small>DOI: ${escapeHTML(item.doi)}</small>` : ""}</div>
-          <div class="publication-actions">${articleLink}${item.role === "lead" ? `<button type="button" data-archive-open="${escapeHTML(item.id)}">研究历程</button>` : ""}<button type="button" data-archive-copy="${escapeHTML(item.id)}">${item.forthcoming ? "复制录用信息" : "复制引用"}</button></div>
+          <div class="publication-bibliography"><strong>${escapeHTML(venue || "期刊待补充")}</strong>${detail ? `<span>${escapeHTML(detail)}</span>` : ""}${item.doi ? `<small>DOI: ${escapeHTML(item.doi)}</small>` : ""}</div>
+          <div class="publication-actions">${articleLink}${history}<button type="button" data-archive-copy="${escapeHTML(item.id)}">${item.forthcoming ? "复制录用信息" : "复制引用"}</button>${edit}</div>
         </article>`;
       }).join("")}</div>
     </section>`;
@@ -1141,7 +1148,7 @@ function rememberOpener() {
   returnTarget = attr ? `#${CSS.escape(area || "paperList")} [${attr}="${CSS.escape(opener.getAttribute(attr))}"]` : opener?.id ? `#${CSS.escape(opener.id)}` : null;
 }
 
-function openPaper(paperId, edit = false) {
+function openPaper(paperId, editing = isManageMode) {
   const paper = data.papers.find((item) => item.id === paperId);
   if (!paper) return;
   if (!els.paperDialog.open) {
@@ -1150,14 +1157,13 @@ function openPaper(paperId, edit = false) {
   }
   editorDirty = threadEdits = false;
   els.editorError.hidden = true;
-  if (edit && !isManageMode) {
+  if (editing && !isManageMode) {
     isManageMode = true;
     renderAll();
   }
   activePaperId = paper.id;
   isCreatingPaper = false;
   newPaperDraft = null;
-  const editing = isManageMode;
   els.dialogKicker.textContent = paper.shortCode;
   els.dialogTitle.textContent = paper.title;
   els.dialogHint.textContent = editing ? "本机草稿" : "";
@@ -1254,7 +1260,7 @@ function handleFullStageChange(quickStatus) {
 
 function saveFullPaper(event) {
   event.preventDefault();
-  if (!isManageMode || !activePaperId) return;
+  if (!isManageMode || !activePaperId || els.savePaperButton.hidden) return;
   const paper = isCreatingPaper ? newPaperDraft : data.papers.find((item) => item.id === activePaperId);
   if (!paper) return;
   const form = new FormData(els.paperForm);
@@ -1522,7 +1528,6 @@ function bindEvents() {
     closeDialogs();
     isManageMode = !isManageMode;
     renderAll();
-    showToast(isManageMode ? "Manage Mode 已开启" : "已返回 Reading Mode");
   });
   els.addPaperButton.addEventListener("click", openNewPaper);
   els.headerAddPaperButton.addEventListener("click", openNewPaper);
@@ -1546,7 +1551,7 @@ function bindEvents() {
   });
   els.publicationArchive.addEventListener("click", async (event) => {
     const open = event.target.closest("[data-archive-open]");
-    if (open) return openPaper(open.dataset.archiveOpen);
+    if (open) return openPaper(open.dataset.archiveOpen, false);
     const copy = event.target.closest("[data-archive-copy]");
     if (!copy) return;
     const item = getPublicationRecords().find((record) => record.id === copy.dataset.archiveCopy);
@@ -1688,7 +1693,7 @@ function bindEvents() {
       event.preventDefault();
       openAllPapers();
     }
-    if (event.key === "Enter" && isManageMode && els.paperDialog.open) {
+    if (event.key === "Enter" && els.paperDialog.open && !els.savePaperButton.hidden) {
       event.preventDefault();
       els.paperForm.requestSubmit(els.savePaperButton);
     }

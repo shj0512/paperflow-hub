@@ -211,7 +211,7 @@ try {
   await save(); assert.equal((await draft()).papers.at(-1).statusTimeline.length,0);
   await page.locator('#searchInput').fill('New Project'); assert.equal(await page.locator('.paper-card').count(),0);
   const newId=(await draft()).papers.at(-1).id;
-  await page.locator(`[data-archive-open="${newId}"]`).click();
+  await page.locator(`#publicationArchive [data-edit="${newId}"]`).click();
   await page.locator('#paperDialog summary').filter({hasText:'Advanced Settings'}).click();
   page.once('dialog',d=>d.accept()); await page.locator('#deletePaperButton').click();
   assert.equal((await draft()).papers.length,5); await page.locator('#searchInput').fill('');
@@ -267,6 +267,13 @@ try {
   assert.equal(promoted.submissions.at(-1).status,'accepted');
   assert.equal(promoted.statusCode,'forthcoming');
   assert.equal(await page.locator('[data-archive-open="test-0"]').isVisible(),true);
+  await page.locator('[data-archive-open="test-0"]').click();
+  assert.equal(await page.locator('#savePaperButton').isVisible(),false,'History opens read-only even in manage mode');
+  await page.keyboard.press('Escape');
+  await page.locator('#toggleManageButton').click();
+  await page.locator('#publicationArchive [data-edit="test-0"]').click();
+  assert.equal(await field('statusCode').inputValue(),'forthcoming');
+  await page.keyboard.press('Escape');
   assert.equal(await page.locator('#todoProjectSelect option[value="test-0"]').count(),0);
   assert.deepEqual(errors,[],'No unhandled page errors');
   const realContext = await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'Asia/Shanghai'});
