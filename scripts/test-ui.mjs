@@ -326,6 +326,10 @@ try {
     });
     console.log('Project layout ' + JSON.stringify(layout));
     assert.equal(layout.clipped, 0, 'Clipped project content at '+width);
+    assert.ok(await realPage.locator('.paper-progress strong').evaluateAll(items=>items.every(item=>{
+      const r=document.createRange(); r.selectNodeContents(item);
+      return r.getClientRects().length === 1;
+    })), 'Percentage wrapping at '+width);
     if (width === 390 || width === 1024) {
       await realPage.locator('#projects').scrollIntoViewIfNeeded();
       await realPage.screenshot({path:resolve(output,'projects-' + width + '.png')});

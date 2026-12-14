@@ -48,7 +48,7 @@ const stageStatuses = {
   ]
 };
 
-const priorityNames = { high: "High Priority", medium: "Medium Priority", low: "Low Priority" };
+const priorityNames = { high: "高优先级", medium: "中优先级", low: "低优先级" };
 const revisionStatuses = new Set(["revision_1", "revision_2", "revision_3", "revision_resubmitted"]);
 const reviewStatuses = new Set(["under_review", "decision_pending"]);
 const externalWaitingStatuses = new Set(["submitted", "under_review", "decision_pending", "revision_resubmitted"]);
@@ -509,7 +509,7 @@ function renderHero() {
   const due = deadlineInfo(paper);
   const action = cardActionText(paper);
   els.focusPriority.className = `focus-priority priority-${paper.priority}`;
-  els.focusPriority.textContent = `${paper.pinned ? "Pinned · " : ""}${priorityNames[paper.priority]}`;
+  els.focusPriority.textContent = `${paper.pinned ? "置顶 · " : ""}${priorityNames[paper.priority]}`;
   els.focusContent.innerHTML = `
     <button class="focus-open" type="button" data-focus-open="${escapeHTML(paper.id)}">
       <span class="focus-code">${escapeHTML(paper.shortCode)}</span>
@@ -695,7 +695,7 @@ function renderPaperCard(paper) {
         <div class="progress-track"><span class="progress-fill" style="width:${progress}%"></span></div>
       </div>
       <div class="paper-controls">
-        ${isManageMode ? `<label class="card-priority-label"><span class="visually-hidden">优先级</span><select data-priority-id="${escapeHTML(paper.id)}" aria-label="${escapeHTML(paper.shortCode)} Priority">${optionsHtml(priorityNames, paper.priority)}</select></label>` : `<span class="priority-label priority-${paper.priority}"><i></i>${priorityNames[paper.priority]}</span>`}
+        ${isManageMode ? `<label class="card-priority-label"><span class="visually-hidden">优先级</span><select data-priority-id="${escapeHTML(paper.id)}" aria-label="${escapeHTML(paper.shortCode)} 优先级">${optionsHtml(priorityNames, paper.priority)}</select></label>` : `<span class="priority-label priority-${paper.priority}"><i></i>${priorityNames[paper.priority]}</span>`}
       </div>
       <div class="card-buttons">
           <button class="button ${isManageMode ? "button-primary" : ""}" type="button" data-edit="${escapeHTML(paper.id)}" aria-label="编辑 ${escapeHTML(paper.shortCode)}">编辑</button>
@@ -960,7 +960,7 @@ function renderPaperDetails(paper) {
     <section class="detail-section"><div class="detail-grid">
       <div class="detail-row"><span>当前状态</span><strong>${escapeHTML(statusLabel(paper.focusStage, paper.statusCode))}</strong></div>
       <div class="detail-row"><span>状态生效日</span><strong>${formatDate(paper.statusStartedAt)}</strong></div>
-      <div class="detail-row"><span>Priority</span><strong>${escapeHTML(priorityNames[paper.priority])}${paper.pinned ? " · Pinned" : ""}</strong></div>
+      <div class="detail-row"><span>优先级</span><strong>${escapeHTML(priorityNames[paper.priority])}${paper.pinned ? " · 置顶" : ""}</strong></div>
       <div class="detail-row"><span>Current Venue</span><strong>${escapeHTML(paper.currentVenue || "待补充")}</strong></div>
       <div class="detail-row"><span>作者</span><strong>${escapeHTML(paper.authors || "待补充")}</strong></div>
       <div class="detail-row"><span>起始日</span><strong>${formatDate(paper.startedAt)}${paper.startDateEstimated ? "（待确认）" : ""}</strong></div>

@@ -327,7 +327,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .paper-list { display: grid; grid-template-columns: minmax(0,1fr); background: white; border: 1px solid var(--line-strong); border-radius: 12px; }
 .paper-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, 23%) 88px 132px auto;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 23%) 88px 108px auto;
   grid-template-areas: "paper action progress priority actions";
   column-gap: 16px;
   align-items: center;
@@ -350,7 +350,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .paper-action strong { display: block; font-size: 14px; font-weight: 500; margin-top: 3px; line-height: 1.45; }
 .paper-action .deadline { margin-top: 4px; }
 .paper-progress { grid-area: progress; }
-.paper-progress strong { color: var(--navy); font-variant-numeric: tabular-nums; font-size: 15px; }
+.paper-progress strong { white-space: nowrap; flex: none; color: var(--navy); font-variant-numeric: tabular-nums; font-size: 15px; }
 .paper-progress .progress-track { height: 5px; margin-top: 3px; }
 .paper-controls { grid-area: priority; justify-self: stretch; }
 .card-buttons { display: flex; grid-area: actions; gap: 5px; justify-content: end; }
@@ -663,7 +663,7 @@ dialog::backdrop { background: rgba(13, 43, 63, 0.34); backdrop-filter: blur(4px
 .paper-title-button { padding: 0; border: 0; color: inherit; background: none; font: inherit; text-align: left; cursor: pointer; }
 .paper-title-button:hover { color: var(--blue-600); }
 .paper-card, .dialog-body, .all-paper-open { overflow-wrap: anywhere; }
-.card-priority-label { display: grid; gap: 4px; width: 100%; font-size: 12px; color: #536f81; }
+.card-priority-label { display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; width: 108px; font-size: 12px; color: #536f81; }
 .card-priority-label select { width: 100%; min-width: 0; min-height: 44px; padding: 5px 6px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink); background: #fff; font: inherit; font-size: 13px; }
 .order-buttons { display: flex; gap: 5px; }
 .order-buttons .button { min-width: 44px; min-height: 44px; }
@@ -837,7 +837,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, summary:focus-visib
 /* Below laptop width the project action sits underneath its full title. */
 @media (max-width: 1080px) {
   .paper-card {
-    grid-template-columns: minmax(0,1fr) 74px 126px auto;
+    grid-template-columns: minmax(0,1fr) 74px 108px auto;
     grid-template-areas: "paper progress priority actions" "action progress priority actions";
     gap: 6px 12px;
     padding: 10px 13px;
@@ -860,7 +860,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, summary:focus-visib
     gap: 5px 14px;
   }
   .paper-progress { max-width: 160px; display: flex; align-items: center; gap: 8px; }
-  .paper-progress .progress-track { min-width: 0; margin: 0; }
+  .paper-progress .progress-track { min-width: 0; flex: 1 1 auto; margin: 0; }
   .paper-progress strong { font-size: 14px; }
   .card-priority-label select { max-width: 138px; }
 }
@@ -897,7 +897,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, summary:focus-visib
 }
 @media (max-width: 380px) {
   .manage-mode .paper-card { column-gap: 6px; }
-  .manage-mode .card-priority-label select { max-width: 124px; }
+  .manage-mode .card-priority-label select { width: 108px; }
   .project-heading { gap: 5px; }
   .project-add-button { font-size: 13px; padding-inline: 6px; }
   .hero-dashboard .metric { padding-inline: 7px; }
