@@ -355,6 +355,35 @@ try {
   await realPage.screenshot({path:resolve(output,'real-mobile-projects.png')});
   await realPage.locator('#publications').scrollIntoViewIfNeeded();
   await realPage.screenshot({path:resolve(output,'real-mobile-publications.png')});
+  // Four projects, including one with multiple tasks, in this isolated browser context.
+  for (const [index,text] of [[0,'检查文献'],[1,'整理数据'],[1,'复核表格'],[2,'修改摘要'],[3,'检查引用']]) {
+    await realPage.locator('#todoProjectSelect').selectOption(activePapers[index].id);
+    await realPage.locator('#todoTaskInput').fill(text);
+    await realPage.locator('#todoTaskInput').press('Enter');
+  }
+  assert.equal(await realPage.locator('.todo-group').count(),4);
+  assert.equal(await realPage.locator('.todo-item + .todo-item').count(),1);
+  for (const width of [320,390,768,1024,1280,1440]) {
+    await realPage.setViewportSize({width,height:900});
+    const layout = await realPage.locator('#todoContent').evaluate(board => {
+      const groups = [...board.querySelectorAll('.todo-group')];
+      const rows = [...board.querySelectorAll('.todo-item')];
+      return {
+        lines: new Set(groups.map(group=>group.getBoundingClientRect().top)).size,
+        fits: board.scrollWidth <= board.clientWidth,
+        maxHeight: Math.max(...rows.map(row=>row.offsetHeight)),
+        clipped: rows.some(row=>row.scrollWidth > row.clientWidth)
+      };
+    });
+    console.log('To-do layout',width,layout);
+    assert.equal(layout.lines,1,'Keep project cards in a single row at '+width);
+    assert.ok(!layout.clipped && await realPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'To-do overflow at '+width);
+    if (width >= 1024) {
+      assert.ok(layout.fits,'Show all four projects without scrolling at '+width);
+      assert.ok(layout.maxHeight<=40,'Compact short tasks at '+width);
+    }
+    if (width===390 || width===1280) await realPage.locator('#dailyTodoBoard').screenshot({path:resolve(output,'daily-board-'+width+'.png')});
+  }
   assert.equal(await realPage.evaluate(()=>localStorage.getItem('paperflow-draft-v1')),null,'Visual QA must not modify real data');
   assert.deepEqual(errors,[]);
   await realContext.close();
