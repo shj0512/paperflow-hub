@@ -172,9 +172,9 @@ export function initTodoBoard({ root, getPortfolio, notify }) {
     const count = allTasks.filter(task => task.completed).length;
     const symbol = projectId === GENERAL_PROJECT_ID ? "✦" : info.label.slice(0, 2).toUpperCase();
     const kind = { paper: "论文项目", other: "共同参与项目", general: "非项目任务", removed: "历史项目" }[info.kind];
-    return `<section class="todo-group" aria-label="${escapeHTML(info.label)} 待办">
+    return `<section class="todo-group" aria-label="${escapeHTML(info.label)} 待办" aria-description="${kind}">
       <div class="todo-group-head"><span class="todo-project-mark${info.kind === "general" ? " is-general" : ""}" aria-hidden="true">${escapeHTML(symbol)}</span>
-      <div class="todo-group-title"><strong title="${escapeHTML(info.label)}">${escapeHTML(info.label)}</strong><small>${kind}</small></div>
+      <strong class="todo-group-title" title="${escapeHTML(info.label)}">${escapeHTML(info.label)}</strong>
       <span class="todo-group-count">${count}/${allTasks.length}</span></div>
       <ul class="todo-items">${tasks.map(taskMarkup).join("")}</ul>
     </section>`;
