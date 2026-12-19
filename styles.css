@@ -264,15 +264,13 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .todo-content { min-height: 0; margin-inline: 16px; padding-block: 8px; overflow-x: auto; scrollbar-width: thin; scroll-snap-type: x proximity; }
 .todo-group-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min(100%, 224px), 1fr); gap: 8px; }
 .todo-group { container-type: inline-size; scroll-snap-align: start; min-width: 0; overflow: hidden; border: 1px solid #deebf2; border-radius: 10px; background: #fff; }
-.todo-group-head { display: flex; align-items: center; gap: 6px; padding: 7px 8px; background: #f7fbfe; border-bottom: 1px solid #e8f0f5; }
-.todo-project-mark { display: grid; place-items: center; flex: 0 0 28px; height: 28px; border: 1px solid #cfdfec; border-radius: 8px; background: #e7f2f9; color: var(--muted); font-size: 11px; font-weight: 800; }
+.todo-group-head { display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: #f7fbfe; border-bottom: 1px solid #e8f0f5; }
+.todo-project-mark { display: grid; place-items: center; flex: 0 0 24px; height: 24px; border: 1px solid #cfdfec; border-radius: 7px; background: #e7f2f9; color: var(--muted); font-size: 11px; font-weight: 800; }
 .todo-project-mark.is-general { color: var(--muted); background: #f3eff8; border-color: #e7ddee; }
 @container (max-width: 296px) {
   .todo-project-mark { display: none; }
 }
-.todo-group-title { flex: 1; min-width: 0; line-height: 1.35; }
-.todo-group-title strong { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--navy); font-size: 13px; white-space: nowrap; }
-.todo-group-title small { display: block; color: var(--muted); font-size: 11px; }
+.todo-group-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--navy); font-size: 13px; line-height: 1.35; white-space: nowrap; }
 .todo-group-count { color: var(--muted); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .todo-items { list-style: none; margin: 0; padding: 2px 8px; }
 .todo-item { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 0; }

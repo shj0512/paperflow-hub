@@ -3,7 +3,7 @@ import { selectProjects, moveProject } from "./scripts/project-order.mjs?v=20261
 import { recommendNextAction, resolveActionRecommendation } from "./scripts/action-rules.mjs?v=20261110-submitted";
 import { mergePublishedFields } from "./scripts/draft-migration.mjs";
 import { buildStatusTransition, syncSubmissionThreads, resumeWriting } from "./scripts/status-engine.mjs?v=20261214-writing";
-import { initTodoBoard } from "./scripts/todo-board.mjs?v=20261214";
+import { initTodoBoard } from "./scripts/todo-board.mjs?v=20261219-titles";
 
 const DATA_URL = "./data/papers.json";
 const STORAGE_KEY = "paperflow-draft-v1";

@@ -362,6 +362,7 @@ try {
     await realPage.locator('#todoTaskInput').press('Enter');
   }
   assert.equal(await realPage.locator('.todo-group').count(),4);
+  assert.equal(await realPage.locator('.todo-group-head').filter({hasText:'论文项目'}).count(),0,'No project type under the name');
   assert.equal(await realPage.locator('.todo-item + .todo-item').count(),1);
   for (const width of [320,390,768,1024,1280,1440]) {
     await realPage.setViewportSize({width,height:900});
@@ -371,12 +372,14 @@ try {
       return {
         lines: new Set(groups.map(group=>group.getBoundingClientRect().top)).size,
         fits: board.scrollWidth <= board.clientWidth,
+        headerHeight: Math.max(...groups.map(group=>group.querySelector('.todo-group-head').offsetHeight)),
         maxHeight: Math.max(...rows.map(row=>row.offsetHeight)),
         clipped: rows.some(row=>row.scrollWidth > row.clientWidth)
       };
     });
     console.log('To-do layout',width,layout);
     assert.equal(layout.lines,1,'Keep project cards in a single row at '+width);
+    assert.ok(layout.headerHeight<=36,'Single-line project headers at '+width);
     assert.ok(!layout.clipped && await realPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'To-do overflow at '+width);
     if (width >= 1024) {
       assert.ok(layout.fits,'Show all four projects without scrolling at '+width);
