@@ -3,7 +3,7 @@
     "version": 12,
     "owner": "shj0512",
     "title": "论文进展台",
-    "lastUpdated": "2026-12-30T01:32:39.029Z",
+    "lastUpdated": "2026-12-30T01:33:40.187Z",
     "manualUpdatedAt": "2026-12-30",
     "removedPaperIds": [
       "mic2025-success"
@@ -178,10 +178,10 @@
       "title": "Data Analytics, AI-capable Employees, and the Innovation Quality–Quantity Paradox in Manufacturing Industries",
       "authors": "SUN Huijie; HOU Tianyu; CHEN Yubo",
       "language": "en",
-      "focusStage": "submission",
-      "statusCode": "submitted",
-      "stageLabel": "已投稿",
-      "statusStartedAt": "2026-12-14",
+      "focusStage": "writing",
+      "statusCode": "manuscript_writing",
+      "stageLabel": "文本撰写中",
+      "statusStartedAt": "2026-12-22",
       "statusTimeline": [
         {
           "id": "data-analytics-data",
@@ -222,6 +222,23 @@
           "label": "格式修改中",
           "startedAt": "2026-04-26",
           "endedAt": "2026-12-14"
+        },
+        {
+          "id": "timeline-my9gogkb-bx4fl",
+          "stage": "submission",
+          "status": "submitted",
+          "label": "已投稿",
+          "startedAt": "2026-12-14",
+          "endedAt": "2026-12-22"
+        },
+        {
+          "id": "ai-quality-quantity-decision-2026-12-22-6",
+          "stage": "submission",
+          "status": "rejected",
+          "label": "拒稿",
+          "journal": "JAIS",
+          "startedAt": "2026-12-22",
+          "endedAt": "2026-12-22"
         }
       ],
       "progress": 40,
@@ -229,13 +246,13 @@
       "pinned": false,
       "showInAttention": true,
       "startedAt": "2025-08-26",
-      "updatedAt": "2026-12-15T08:35:14.691Z",
+      "updatedAt": "2026-12-30T01:33:40.187Z",
       "manualUpdatedAt": "2026-12-14",
-      "lastActionAt": "2026-12-15",
-      "nextAction": "等待编辑部初审并跟踪稿件状态",
+      "lastActionAt": "2026-12-30",
+      "nextAction": "评估审稿意见并准备重新投稿",
       "nextDue": "",
-      "currentVenue": "JAIS",
-      "venueSummary": "JAIS · 已投稿",
+      "currentVenue": "",
+      "venueSummary": "",
       "notes": "2026-03-14 投稿 POM，2026-04-26 被拒；2026-11-26 更正此前 JMIS 已投稿的记录，目前尚未再次投稿，处于格式修改阶段。后续目标期刊待确认。\n2026-12-14 JAIS · 已投稿",
       "writing": [
         {
@@ -251,12 +268,12 @@
         {
           "key": "draft",
           "label": "文本撰写中",
-          "status": "done"
+          "status": "in_progress"
         },
         {
           "key": "format",
           "label": "格式修改中",
-          "status": "done"
+          "status": "pending"
         }
       ],
       "submissions": [
@@ -269,9 +286,9 @@
         },
         {
           "journal": "JAIS",
-          "status": "submitted",
+          "status": "rejected",
           "statusStartedAt": "2026-12-14",
-          "statusEndedAt": ""
+          "statusEndedAt": "2026-12-22"
         }
       ],
       "tags": [],
@@ -280,7 +297,7 @@
       "archived": false,
       "milestones": [],
       "publication": null,
-      "nextActionAuto": "等待编辑部初审并跟踪稿件状态",
+      "nextActionAuto": "评估审稿意见并准备重新投稿",
       "startDateEstimated": false
     },
     {
